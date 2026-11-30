@@ -5,6 +5,30 @@
  let view='summary',employee=null;
  const clean=value=>String(value).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
  const money=cents=>(cents/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+ const globalRows=Array.from(document.querySelectorAll('#deductions tr[data-payroll-debt-id]'));
+ if(globalRows.length){
+  const table=globalRows[0].closest('table'),wrap=table.closest('.debt-grid-wrap,.table-responsive')||table;
+  const toolbar=document.createElement('div');toolbar.className='pdr-global-filter';toolbar.id='payrollDebtGlobalFilters';
+  toolbar.innerHTML='<label>Filtrar empleado<input class="form-control form-control-sm" type="search" data-global-employee placeholder="Nombre o código del empleado"></label><label>Estado<select class="form-select form-select-sm" data-global-state><option value="">Pendientes y canceladas</option><option value="pending">Pendientes</option><option value="settled">Canceladas / saldadas</option></select></label><button type="button" class="btn btn-light btn-sm" data-global-clear>Limpiar</button><span class="pdr-global-count" role="status"></span>';
+  wrap.before(toolbar);
+  const employeeInput=toolbar.querySelector('[data-global-employee]'),stateInput=toolbar.querySelector('[data-global-state]');
+  globalRows.forEach(row=>{
+   const paid=row.dataset.payrollDebtState==='settled';row.classList.add(paid?'pdr-global-settled':'pdr-global-pending');
+   const badge=Array.from(row.querySelectorAll('.badge')).find(item=>['ACTIVA','PAGADA','EN PAUSA','ESPERANDO'].includes(item.textContent.trim()));
+   if(badge){badge.classList.remove('text-bg-primary','text-bg-success','text-bg-secondary','text-bg-warning');badge.classList.add(paid?'text-bg-success':'text-bg-warning');if(paid)badge.textContent='CANCELADA / SALDADA';else if(badge.textContent.trim()==='ACTIVA')badge.textContent='PENDIENTE';}
+  });
+  const filterGlobal=()=>{
+   const terms=clean(employeeInput.value).split(/\s+/).filter(Boolean);let pending=0,paid=0,total=0;
+   globalRows.forEach(row=>{
+    row.hidden=Boolean((stateInput.value&&row.dataset.payrollDebtState!==stateInput.value)||!terms.every(term=>clean(row.dataset.payrollDebtName).includes(term)));
+    if(!row.hidden){if(row.dataset.payrollDebtState==='settled')paid++;else pending++;total+=Number(row.dataset.payrollDebtBalance);}
+   });
+   toolbar.querySelector('[role="status"]').textContent=pending+' pendiente(s) · '+paid+' saldada(s) · Saldo C$ '+money(total);
+  };
+  employeeInput.addEventListener('input',filterGlobal);stateInput.addEventListener('change',filterGlobal);
+  toolbar.querySelector('[data-global-clear]').addEventListener('click',()=>{employeeInput.value='';stateInput.value='';filterGlobal();});
+  filterGlobal();
+ }
  function render(){
   const words=clean(search.value).split(/\s+/).filter(Boolean);let count=0,total=0;
   panels.forEach(panel=>{
