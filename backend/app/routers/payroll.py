@@ -825,7 +825,7 @@ def delete_holiday(holiday_id: int, request: Request, db: Session = Depends(get_
     )
 
 
-def _employee_time(db: Session, employee_id: int, period: PayrollPeriod, policy: AttendancePolicySetting, holidays: dict, include_details: bool = False):
+def _employee_time(db: Session, employee_id: int, period: PayrollPeriod, policy: AttendancePolicySetting, holidays: dict, include_details: bool = False, absence_snapshot=None):
     branch = period.branch
     if not branch:
         employee = db.query(HREmployee).filter(HREmployee.id == employee_id).first()
@@ -944,6 +944,38 @@ def _employee_time(db: Session, employee_id: int, period: PayrollPeriod, policy:
                 "override": day_overrides.get(holiday_date),
                 "manual_marks": [],
             })
+    if _linked_accounting():
+        from ..core.attendance_absences import missing_minutes
+        from ..core.utils import local_now_naive
+        employee = db.get(HREmployee, employee_id)
+        profile = db.query(PayrollEmployeeProfile).filter_by(employee_id=employee_id).first()
+        employee_start = (profile.contract_start if profile else None) or (employee.hire_date if employee else None)
+        employee_end = employee.termination_date if employee else None
+        if absence_snapshot is None:
+            missing = []
+            if period.status != "CLOSED":
+                day = period.date_from
+                now = local_now_naive()
+                while day <= period.date_to:
+                    minutes = missing_minutes(day, now=now, policy=policy, branch=branch,
+                        employee_start=employee_start, employee_end=employee_end, has_punches=day in by_date,
+                        holiday=day in holidays, vacation=day in vacation_dates, override=day_overrides.get(day))
+                    if minutes: missing.append({"date": day.isoformat(), "minutes": minutes})
+                    day += timedelta(days=1)
+        else:
+            # Only use absences saved with this calculation; old closed periods stay unchanged.
+            missing = absence_snapshot
+        for absent in missing:
+            day = date.fromisoformat(absent["date"])
+            minutes = int(absent["minutes"])
+            if day in by_date or not (period.date_from <= day <= period.date_to) or minutes <= 0:
+                continue
+            late_minutes += minutes
+            details.append({"date": day, "entry": None, "exit": None, "punch_count": 0,
+                "late_minutes": minutes, "absence_minutes": minutes, "overtime_minutes": 0,
+                "early_overtime_minutes": 0, "late_overtime_minutes": 0, "holiday_worked": False,
+                "holiday_projected": False, "override": day_overrides.get(day), "manual_marks": []})
+        details.sort(key=lambda row: row["date"])
     result = (len(by_date), overtime_minutes, holiday_days, late_minutes)
     return (*result, details) if include_details else result
 
@@ -969,7 +1001,8 @@ def _build_employee_kardex(db: Session, period: PayrollPeriod, calculation: Payr
     salary = _money(calculation.monthly_salary)
     hourly = salary / Decimal("240")
     _days, _extra, _holiday, _late, attendance_details = _employee_time(
-        db, calculation.employee_id, period, policy, holidays, include_details=True
+        db, calculation.employee_id, period, policy, holidays, include_details=True,
+        absence_snapshot=json.loads(calculation.absence_snapshot_json or "[]")
     )
     attendance_by_date = {row["date"]: row for row in attendance_details}
     employee = calculation.employee
@@ -996,6 +1029,7 @@ def _build_employee_kardex(db: Session, period: PayrollPeriod, calculation: Payr
     current = start
     computed_overtime = Decimal("0")
     computed_holiday = Decimal("0")
+    computed_late = Decimal("0")
     manual_punches = 0
     sundays_worked = 0
     while current <= cutoff:
@@ -1008,6 +1042,7 @@ def _build_employee_kardex(db: Session, period: PayrollPeriod, calculation: Payr
         early_overtime_value = _money((Decimal(early_overtime_minutes) / 60) * hourly * 2)
         other_overtime_value = _money(overtime_value - early_overtime_value)
         late_value = _money((Decimal(late_minutes) / 60) * hourly)
+        computed_late += late_value
         holiday = holidays.get(current)
         holiday_worked = bool(detail["holiday_worked"]) if detail else False
         holiday_projected = bool(detail.get("holiday_projected")) if detail else False
@@ -1018,7 +1053,9 @@ def _build_employee_kardex(db: Session, period: PayrollPeriod, calculation: Payr
         if current.weekday() == 6 and overtime_minutes:
             sundays_worked += 1
         notes = []
-        if detail and detail.get("holiday_auto"):
+        if detail and detail.get("absence_minutes"):
+            notes.append("Ausencia sin entrada ni salida · jornada laboral terminada")
+        elif detail and detail.get("holiday_auto"):
             notes.append("Jornada completa automática · Estelí sin reloj")
         elif detail and not detail["entry"]:
             notes.append("Entrada pendiente")
@@ -1042,7 +1079,7 @@ def _build_employee_kardex(db: Session, period: PayrollPeriod, calculation: Payr
         rows.append({
             "date": current,
             "order": 1,
-            "type": "DOMINGO" if is_sunday else "AUTOMÁTICA" if not detail and is_esteli_employee else "ASISTENCIA",
+            "type": "AUSENCIA" if detail and detail.get("absence_minutes") else "DOMINGO" if is_sunday else "AUTOMÁTICA" if not detail and is_esteli_employee else "ASISTENCIA",
             "concept": "Jornada y marcadas",
             "detail": " · ".join(notes) or "Jornada sin incidencias",
             "entry": detail["entry"] if detail else None,
@@ -1088,7 +1125,7 @@ def _build_employee_kardex(db: Session, period: PayrollPeriod, calculation: Payr
             })
         if late_minutes:
             rows.append({
-                "date": current, "order": 40, "type": "TARDANZA", "concept": "Tiempo tardío descontable",
+                "date": current, "order": 40, "type": "AUSENCIA" if detail and detail.get("absence_minutes") else "TARDANZA", "concept": "Jornada no asistida descontable" if detail and detail.get("absence_minutes") else "Tiempo tardío descontable",
                 "detail": f"{late_minutes} min × valor de hora ordinaria C$ {_format_money(hourly)}",
                 "entry": None, "exit": None, "credit": Decimal("0"), "debit": late_value,
             })
@@ -1100,6 +1137,12 @@ def _build_employee_kardex(db: Session, period: PayrollPeriod, calculation: Payr
                 "entry": None, "exit": None, "credit": Decimal("0"), "debit": Decimal("0"),
             })
         current += timedelta(days=1)
+
+    lateness_difference = _money(_money(calculation.late_deduction) - computed_late)
+    if _linked_accounting() and lateness_difference:
+        rows.append({"date": cutoff, "order": 91, "type": "CONCILIACIÓN", "concept": "Conciliación con deducción de tiempo calculada",
+            "detail": "Diferencia de redondeo o incidencias respecto al cálculo guardado de planilla", "entry": None, "exit": None,
+            "credit": max(Decimal("0"), -lateness_difference), "debit": max(Decimal("0"), lateness_difference)})
 
     overtime_difference = _money(_money(calculation.overtime_pay) - computed_overtime)
     if overtime_difference:
@@ -1177,7 +1220,7 @@ def _calculate_period_records(db: Session, period: PayrollPeriod, *, employee_id
     for profile in profiles:
         salary = _money(profile.monthly_salary)
         hourly = salary / Decimal("240")
-        _attendance_days, overtime_minutes, holiday_days, late_minutes = _employee_time(db, profile.employee_id, period, policy, holidays)
+        _attendance_days, overtime_minutes, holiday_days, late_minutes, time_details = _employee_time(db, profile.employee_id, period, policy, holidays, include_details=True)
         overtime_pay = _money((Decimal(overtime_minutes) / 60) * hourly * 2)
         from . import web
         cutoff = min(web.local_today() if _linked_accounting() else date.today(), period.date_to)
@@ -1273,6 +1316,8 @@ def _calculate_period_records(db: Session, period: PayrollPeriod, *, employee_id
         calc.monthly_salary, calc.base_pay, calc.days_worked = salary, base, payable_days
         calc.overtime_minutes, calc.overtime_pay, calc.holiday_pay = overtime_minutes, overtime_pay, holiday_pay
         calc.late_minutes, calc.late_deduction = late_minutes, late_deduction
+        if _linked_accounting():
+            calc.absence_snapshot_json = json.dumps([{"date": row["date"].isoformat(), "minutes": row["absence_minutes"]} for row in time_details if row.get("absence_minutes")])
         calc.additions_pay = additions
         total_deductions += manual_deductions
         calc.gross_pay, calc.total_deductions, calc.net_pay = gross, _money(total_deductions), _money(gross - total_deductions)

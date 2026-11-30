@@ -129,6 +129,7 @@ class PayrollCalculation(Base):
     days_worked = Column(Integer, nullable=False, default=0)
     overtime_minutes = Column(Integer, nullable=False, default=0)
     overtime_pay = Column(Numeric(14, 2), nullable=False, default=0)
+    absence_snapshot_json = Column(Text, nullable=True)
     late_minutes = Column(Integer, nullable=False, default=0)
     late_deduction = Column(Numeric(14, 2), nullable=False, default=0)
     holiday_pay = Column(Numeric(14, 2), nullable=False, default=0)

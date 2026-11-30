@@ -1746,6 +1746,8 @@ def init_db() -> None:
             calc_columns = {col["name"] for col in inspect(engine).get_columns("payroll_calculations")}
             if "additions_pay" not in calc_columns:
                 conn.execute(text("ALTER TABLE payroll_calculations ADD COLUMN additions_pay NUMERIC(14,2) NOT NULL DEFAULT 0"))
+            if "absence_snapshot_json" not in calc_columns:
+                conn.execute(text("ALTER TABLE payroll_calculations ADD COLUMN absence_snapshot_json TEXT"))
             if "late_minutes" not in calc_columns:
                 conn.execute(text("ALTER TABLE payroll_calculations ADD COLUMN late_minutes INTEGER NOT NULL DEFAULT 0"))
             if "late_deduction" not in calc_columns:

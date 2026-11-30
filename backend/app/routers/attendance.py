@@ -467,7 +467,12 @@ def attendance_control_page(
     db: Session = Depends(get_db),
 ):
     user = _browser_admin(request, db)
-    today = date.today()
+    from ..core.utils import local_now_naive
+    from ..core.attendance_absences import missing_minutes
+    from . import web
+    linked_absences = web._is_pacasholl_company()
+    now_local = local_now_naive()
+    today = now_local.date() if linked_absences else date.today()
     try:
         selected_date_from = date.fromisoformat(date_from) if date_from.strip() else today
     except ValueError:
@@ -547,6 +552,13 @@ def attendance_control_page(
             ).all()
         }
 
+    profiles = {}
+    vacation_dates = {}
+    if linked_absences and employee_ids:
+        from ..models.payroll import PayrollEmployeeProfile
+        from ..core.payroll_benefits import rest_dates
+        profiles = {row.employee_id: row for row in db.query(PayrollEmployeeProfile).filter(PayrollEmployeeProfile.employee_id.in_(employee_ids)).all()}
+        vacation_dates = {employee.id: rest_dates(db, employee.id, selected_date_from, selected_date_to) for employee in employees}
     groups = {}
     totals = {"employees": len(employees), "employee_days": len(employees) * range_days, "present": 0, "pending": 0, "absent": 0, "justified": 0, "overtime_minutes": 0}
     for employee in employees:
@@ -568,6 +580,26 @@ def attendance_control_page(
             weekday = report_date.weekday()
             day_expected_minutes = saturday_expected_minutes if weekday == 5 else expected_minutes
             holiday = holidays_by_branch_date.get((employee.branch_id, report_date)) or holidays_by_branch_date.get((None, report_date))
+            absence_minutes = 0
+            protected_day = None
+            if linked_absences:
+                profile = profiles.get(employee.id)
+                absence_minutes = missing_minutes(report_date, now=now_local, policy=policy, branch=employee.branch,
+                    employee_start=(profile.contract_start if profile else None) or employee.hire_date,
+                    employee_end=employee.termination_date, has_punches=bool(employee_punches), holiday=bool(holiday),
+                    vacation=report_date in vacation_dates.get(employee.id, set()), override=day_override)
+                late_minutes = absence_minutes
+                employee_start = (profile.contract_start if profile else None) or employee.hire_date
+                if not employee_punches and not is_esteli_employee:
+                    cutoff = policy.saturday_overtime_start if weekday == 5 else policy.weekday_overtime_start
+                    if (employee_start and report_date < employee_start) or (employee.termination_date and report_date > employee.termination_date):
+                        protected_day = "Fuera de período laboral"
+                    elif report_date in vacation_dates.get(employee.id, set()):
+                        protected_day = "Vacaciones autorizadas"
+                    elif report_date > today or (report_date == today and now_local.time() < cutoff):
+                        protected_day = "Jornada pendiente"
+                    elif holiday:
+                        protected_day = "Feriado / descanso"
             is_esteli_auto = is_esteli_employee and not entry and not exit_at and weekday != 6 and report_date <= date.today()
             if holiday:
                 if weekday == 6 and policy.sunday_all_day_overtime:
@@ -636,13 +668,19 @@ def attendance_control_page(
                     regular_minutes = day_expected_minutes
                     overtime_detail = "Jornada completa justificada automáticamente; sucursal sin reloj asignado"
                     totals["justified"] += 1
-                elif weekday == 6 or (day_override and day_override.full_day_justified):
+                elif protected_day == "Jornada pendiente":
+                    totals["pending"] += 1
+                elif protected_day or weekday == 6 or (day_override and day_override.full_day_justified):
                     totals["justified"] += 1
                 else:
                     totals["absent"] += 1
             totals["overtime_minutes"] += overtime_minutes
 
-            if not entry and exit_at:
+            if protected_day:
+                status_label, status_class = protected_day, "info"
+            elif absence_minutes:
+                status_label, status_class = "Ausencia sin marcadas", "danger"
+            elif not entry and exit_at:
                 status_label, status_class = "Entrada pendiente", "warning"
             elif is_esteli_auto:
                 status_label, status_class = "Jornada completa automática", "success"
