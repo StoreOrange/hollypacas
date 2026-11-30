@@ -203,6 +203,7 @@
       </div></div></section>
 
       <section class="tab-pane fade" id="deductions"><div class="row g-3">
+        {% if debt_reports %}<div class="col-12">{% include "partials/payroll_debt_reports.html" %}</div>{% endif %}
         <div class="col-12"><div class="card shadow-sm debt-form-card"><div class="card-body"><div class="d-flex justify-content-between align-items-center mb-2"><div><h2 class="h6 mb-0">Registrar deuda o préstamo</h2><small class="text-muted">Cree el compromiso y programe sus cuotas quincenales.</small></div><button class="btn btn-outline-secondary btn-sm" data-bs-toggle="modal" data-bs-target="#deductionTypeModal" type="button"><i class="bi bi-tags me-1"></i>Tipos</button></div>
           <form method="post" action="/payroll/deductions" class="row g-2 align-items-end" id="newDebtForm">
             <div class="col-md-6 col-xl-3"><label class="form-label">Empleado</label><select class="form-select form-select-sm" name="employee_id" id="newDebtEmployee" required><option value="">Seleccione</option>{% for e in employees if e.status == 'ACTIVE' %}<option value="{{ e.id }}">{{ e.full_name }}</option>{% endfor %}</select></div>

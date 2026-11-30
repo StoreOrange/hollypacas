@@ -197,6 +197,11 @@ def payroll_home(request: Request, db: Session = Depends(get_db)):
     for item in deductions:
         schedule = _debt_schedule(db, item)
         deduction_rows.append({"item": item, **schedule})
+    debt_reports = None
+    if _linked_accounting():
+        from ..core.payroll_debt_reports import build
+        from . import web
+        debt_reports = build(deduction_rows, web._user_scoped_branch_ids(db, user))
     periods = db.query(PayrollPeriod).order_by(PayrollPeriod.date_from.desc()).all()
     selected_period_id = request.query_params.get("period_id")
     selected_period = None
@@ -305,6 +310,7 @@ def payroll_home(request: Request, db: Session = Depends(get_db)):
             "deduction_types": deduction_types,
             "enabled_deductions": enabled_deductions,
             "deduction_rows": deduction_rows,
+            "debt_reports": debt_reports,
             "periods": periods,
             "selected_period": selected_period,
             "calculations": calculations,
