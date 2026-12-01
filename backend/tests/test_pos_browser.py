@@ -181,7 +181,7 @@ class NativePosTests(unittest.TestCase):
         html=native.console(self.station.id,request,self.db,self.user).body.decode()
         self.assertIn('data-worker="1"',html)
         self.assertIn('data-station="'+self.station.id+'"',html)
-        self.assertIn('pos-browser.js?v=10',html)
+        self.assertIn('pos-browser.js?v=20261201-2',html)
 
     def test_dispatch_timeout_becomes_review_without_rebilling(self):
         sale,job=self.invoice();native.claim(self.station.id,self.request(),self.db,self.user)

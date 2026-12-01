@@ -39,11 +39,11 @@ def run(mode):
             browser=p.firefox.launch(headless=True);ctx=browser.new_context(viewport={'width':1280,'height':900})
             ctx.expose_function('recordPrint',lambda path,labels:calls.append((path,labels)))
             trigger="throw Error('printer unavailable')" if mode=='throw' else 'return'
-            ctx.add_init_script("window.print=()=>{window.recordPrint(location.pathname,[...document.querySelectorAll('.ticket')].filter(r=>getComputedStyle(r).display!=='none').map(r=>r.querySelector('[data-pos-copy-label]')?.textContent));if(location.pathname.includes('/backup/'))setTimeout(()=>dispatchEvent(new Event('afterprint')),0);else {"+trigger+";}}")
+            ctx.add_init_script("window.print=()=>{const path=['blank','srcdoc'].includes(location.pathname)?parent.location.pathname:location.pathname;dispatchEvent(new Event('beforeprint'));window.recordPrint(path,[...document.querySelectorAll('.ticket')].filter(r=>getComputedStyle(r).display!=='none').map(r=>r.querySelector('[data-pos-copy-label]')?.textContent));if(path.includes('/backup/'))setTimeout(()=>dispatchEvent(new Event('afterprint')),0);else {"+trigger+";}}")
             def route(r):
                 path=r.request.url.split('https://pos.test',1)[1];payload=json.loads(r.request.post_data or '{}')
                 if path=='/sales':return r.fulfill(content_type='text/html',body=main)
-                if path.startswith('/static/js/'):return r.fulfill(content_type='text/javascript',body=Path('app/static/js/pos-receipt-sequence.js').read_text().replace(',35000);',',300);') if 'pos-receipt-sequence' in path else script)
+                if path.startswith('/static/js/'):return r.fulfill(content_type='text/javascript',body=Path('app/static/js/pos-receipt-sequence.js').read_text().replace(',35000);',",(location.pathname.includes('/backup/')?35000:300));") if 'pos-receipt-sequence' in path else script)
                 if path.startswith('/static/'):
                     asset=Path('app'+path.split('?')[0])
                     return r.fulfill(content_type='text/css' if path.split('?')[0].endswith('.css') else 'application/octet-stream',body=asset.read_bytes() if asset.is_file() else b'')
@@ -63,7 +63,7 @@ def run(mode):
                     return r.fulfill(json=result)
                 if '/jobs/' in path and '/ticket?' in path:
                     job=int(path.split('/jobs/')[1].split('/')[0]);token=path.split('claim=')[1]
-                    html=native.ticket(f.station.id,job,request(token),f.db,f.user).body.decode().replace(',35000);',',300);')
+                    html=native.ticket(f.station.id,job,request(token),f.db,f.user).body.decode().replace(',35000);',",(location.pathname.includes('/backup/')?35000:300));")
                     return r.fulfill(content_type='text/html',body=html)
                 if path.endswith('/ack'):
                     job=int(path.split('/jobs/')[1].split('/')[0]);result=complete(native.ack(f.station.id,job,f.request(payload),f.db,f.user))

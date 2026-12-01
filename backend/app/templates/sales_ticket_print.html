@@ -235,7 +235,7 @@
         <div>de mercaderia ni de dinero.</div>
       </div>
     </div>
-    <script src="/static/js/pos-receipt-sequence.js?v=1"></script>
+    <script src="/static/js/pos-receipt-sequence.js?v=20261201-2"></script>
     <script>
       window.addEventListener("load", () => {
         const params = new URLSearchParams(window.location.search);
@@ -324,6 +324,41 @@
         {% endif %}
 
 
+
+        {% if pos_copy_labels %}
+        let nativeRequested=false,nativeUncertain=false;
+        const finishNativeFlow=()=>{
+          if(exited)return;exited=true;
+          if(window.opener&&!window.opener.closed){try{window.opener.focus();window.close();}catch(_){}}
+          setTimeout(()=>{if(!window.closed)window.location.replace({{ ('/sales/' ~ factura.id ~ '/ticket')|tojson }});},180);
+        };
+        const sendNativeCopies=async()=>{
+          if(nativeRequested||exited)return;
+          if(nativeUncertain&&!confirm('Revisa la Epson: algunos ejemplares podrían haber salido. ¿Confirmas reimprimir esta factura?'))return;
+          nativeRequested=true;if(printNowBtn)printNowBtn.disabled=true;
+          await waitForTicketReady();
+          const original=document.querySelector('.ticket'),pristine=original.cloneNode(true);
+          const receipts=copyLabels.map((name,index)=>{
+            const copy=pristine.cloneNode(true),label=copy.querySelector('#pos-copy-label');
+            if(label){label.removeAttribute('id');label.dataset.posCopyLabel='true';label.textContent=name;}
+            copy.classList.toggle('warehouse-dispatch',name==='EXCLUSIVA DE BODEGA');
+            if(name==='EXCLUSIVA DE BODEGA')copy.querySelectorAll('.pos-money,.pos-invoice-details,.pos-commercial-footer').forEach(node=>node.remove());
+            return copy;
+          });
+          window.hollPrintReceipts(receipts,status=>{
+            if(status==='SENT'){setTimeout(finishNativeFlow,2500);}
+            else if(status==='UNKNOWN'){
+              nativeUncertain=true;nativeRequested=false;
+              if(printNowBtn){printNowBtn.disabled=false;printNowBtn.textContent='Revisar y reimprimir';}
+              const notice=document.createElement('p');notice.setAttribute('role','alert');notice.textContent='Impresión sin confirmar. Revisa la Epson antes de reimprimir.';document.querySelector('.screen-actions')?.append(notice);
+            }
+          });
+        };
+        printNowBtn?.addEventListener('click',sendNativeCopies);
+        refreshReturnBtn?.addEventListener('click',finishNativeFlow);
+        sendNativeCopies();
+        return;
+        {% endif %}
 
         {% if fit_shoe_ticket or pos_copy_labels %}
         let printed = 0;

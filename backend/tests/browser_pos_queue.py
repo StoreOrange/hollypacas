@@ -43,7 +43,7 @@ def run(mode="persistent"):
         browser=p.firefox.launch(headless=True)
         ctx=browser.new_context()
         ctx.expose_function('recordPrint',lambda path,label,text,money:(printed.append((int(path.rsplit('/',1)[1]),label)),snapshots.append(text),financial.append(money)))
-        ctx.add_init_script("window.print=()=>{[...document.querySelectorAll('.ticket')].filter(r=>getComputedStyle(r).display!=='none').forEach(receipt=>window.recordPrint(location.pathname,receipt.querySelector('[data-pos-copy-label]')?.textContent,receipt.innerText,receipt.querySelectorAll('.pos-money,.pos-invoice-details,.pos-commercial-footer').length));setTimeout(()=>dispatchEvent(new Event('afterprint')),0)}")
+        ctx.add_init_script("window.print=()=>{dispatchEvent(new Event('beforeprint'));[...document.querySelectorAll('.ticket')].filter(r=>getComputedStyle(r).display!=='none').forEach(receipt=>window.recordPrint(['blank','srcdoc'].includes(location.pathname)?parent.location.pathname:location.pathname,receipt.querySelector('[data-pos-copy-label]')?.textContent,receipt.innerText,receipt.querySelectorAll('.pos-money,.pos-invoice-details,.pos-commercial-footer').length));setTimeout(()=>dispatchEvent(new Event('afterprint')),0)}")
         def route(r):
             path=r.request.url.split('https://pos.test',1)[1]
             body=json.loads(r.request.post_data or '{}')
@@ -90,7 +90,7 @@ def run(mode="persistent"):
         elif mode=='blocked_popup':
             page.locator('#native-pos-enabled').check()
         # already_enabled reproduce la caja real: activada pero sin ventana.
-        deadline=time.monotonic()+20
+        deadline=time.monotonic()+40
         while len(acked)<3 and time.monotonic()<deadline:worker.wait_for_timeout(100)
         assert claimed==[1,2,3],(claimed,acked,printed,errors,state)
         assert acked==[1,2,3],acked

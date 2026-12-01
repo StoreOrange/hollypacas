@@ -27,8 +27,9 @@ try:
         printed = []
         navigations = []
         context.expose_function('recordPrint', lambda snapshot: printed.append(snapshot))
-        context.add_init_script('window.print=()=>{window.recordPrint({label:document.getElementById("pos-copy-label").textContent,text:document.querySelector(".ticket").innerText,invoiceSize:parseFloat(getComputedStyle(document.querySelector(".warehouse-invoice")).fontSize)});setTimeout(()=>dispatchEvent(new Event("afterprint")),10)}')
+        context.add_init_script('window.print=()=>{dispatchEvent(new Event("beforeprint"));window.recordPrint({label:document.querySelector("[data-pos-copy-label],#pos-copy-label").textContent,text:document.querySelector(".ticket").innerText,invoiceSize:parseFloat(getComputedStyle(document.querySelector(".warehouse-invoice")).fontSize)});setTimeout(()=>dispatchEvent(new Event("afterprint")),10)}')
         def route(r):
+            if '/static/js/pos-receipt-sequence' in r.request.url:return r.fulfill(content_type='text/javascript',body=Path('app/static/js/pos-receipt-sequence.js').read_text())
             if r.request.is_navigation_request(): navigations.append(r.request.url)
             if '/ticket/print' in r.request.url: r.fulfill(content_type='text/html', body=html)
             else: r.fulfill(content_type='text/html', body='<h1>Ventas</h1>')
@@ -50,10 +51,11 @@ try:
             receipts = []
             requests = []
             ctx.expose_function('recordPrint', lambda label: receipts.append(label))
-            ctx.add_init_script("window.print=()=>{window.recordPrint(document.getElementById('pos-copy-label').textContent);setTimeout(()=>dispatchEvent(new Event('afterprint')),10)}")
+            ctx.add_init_script("window.print=()=>{dispatchEvent(new Event('beforeprint'));window.recordPrint(document.querySelector('[data-pos-copy-label],#pos-copy-label').textContent);setTimeout(()=>dispatchEvent(new Event('afterprint')),10)}")
             if not allow_close:
                 ctx.add_init_script('window.close=()=>{}')
             def popup_route(r):
+                if '/static/js/pos-receipt-sequence' in r.request.url:return r.fulfill(content_type='text/javascript',body=Path('app/static/js/pos-receipt-sequence.js').read_text())
                 if r.request.is_navigation_request(): requests.append(r.request.url)
                 if '/ticket/print' in r.request.url:
                     r.fulfill(content_type='text/html', body=html)

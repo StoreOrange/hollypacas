@@ -3,7 +3,7 @@
 <div class="screen-actions"><button id="backup-print" disabled>Preparando comprobantes…</button><button onclick="window.close()">Cerrar</button></div>
 <p class="backup-help" id="backup-status">{{ job_ids|length }} facturas existentes, {{ receipts|length }} ejemplares. No se generarán ventas nuevas.</p>
 {% for receipt in receipts %}{{ receipt|safe }}{% endfor %}
-<script src="/static/js/pos-receipt-sequence.js?v=1"></script>
+<script src="/static/js/pos-receipt-sequence.js?v=20261201-2"></script>
 <script>
 (()=>{
 const claim={{ claim_id|tojson }},ids={{ job_ids|tojson }},key='holl-native-backup:'+claim;
