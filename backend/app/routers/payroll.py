@@ -1859,7 +1859,9 @@ def payroll_settlements(request: Request, branch_id: str = "", as_of: str = "", 
                 values['vacation_days']=values['vacation_amount']=Decimal(0)
         accruals.append({'profile':profile,'employee':profile.employee,**values})
     settlements = db.query(PayrollSettlement).filter(PayrollSettlement.branch_id == (selected_branch.id if selected_branch else -1)).order_by(PayrollSettlement.created_at.desc()).limit(100).all()
-    return request.app.state.templates.TemplateResponse("payroll_settlements.html", {"request": request, "user": user, "branches": branches, "selected_branch": selected_branch, "accruals": accruals, "settlements": settlements, "as_of": cutoff, "journals": db.query(AccountingJournal).filter(AccountingJournal.active.is_(True),AccountingJournal.kind.in_(["CASH","BANK"])).all(), "warehouses": db.query(Bodega).all(), "linked_accounting": _linked_accounting()})
+    from ..core import payroll_settlement_debts as settlement_debts
+    reviews = {row.id: settlement_debts.read(row) for row in settlements}
+    return request.app.state.templates.TemplateResponse("payroll_settlements.html", {"request": request, "user": user, "branches": branches, "selected_branch": selected_branch, "accruals": accruals, "settlements": settlements, "debt_reviews": reviews, "as_of": cutoff, "journals": db.query(AccountingJournal).filter(AccountingJournal.active.is_(True),AccountingJournal.kind.in_(["CASH","BANK"])).all(), "warehouses": db.query(Bodega).all(), "linked_accounting": _linked_accounting()})
 
 
 @router.post("/payroll/settlements")
@@ -1868,10 +1870,10 @@ def create_settlement(request: Request, employee_id: int = Form(...), terminatio
     profile = db.query(PayrollEmployeeProfile).filter(PayrollEmployeeProfile.employee_id == employee_id, PayrollEmployeeProfile.active.is_(True)).first()
     if not profile or not profile.employee.branch_id:
         return RedirectResponse("/payroll/settlements?error=Empleado+sin+perfil+o+sucursal", status_code=303)
-    if db.query(PayrollSettlement).filter(PayrollSettlement.employee_id == employee_id, PayrollSettlement.status.in_(["DRAFT", "PAID"])).first():
-        return RedirectResponse("/payroll/settlements?error=El+empleado+ya+tiene+una+liquidacion+activa", status_code=303)
     payroll_ledger.lock(db)
     db.refresh(profile)
+    if db.query(PayrollSettlement).filter(PayrollSettlement.employee_id == employee_id, PayrollSettlement.status.in_(["DRAFT", "PAID"])).first():
+        return RedirectResponse("/payroll/settlements?error=El+empleado+ya+tiene+una+liquidacion+activa", status_code=303)
     _check_accounting_branch(db,user,profile.employee)
     preview = _benefit_preview(profile, profile.employee, termination_date)
     if _linked_accounting():
@@ -1885,31 +1887,54 @@ def create_settlement(request: Request, employee_id: int = Form(...), terminatio
     if not preview["start"] or termination_date < preview["start"]:
         return RedirectResponse("/payroll/settlements?error=Revise+la+fecha+de+ingreso", status_code=303)
     use_seniority = apply_seniority == "on"
-    enabled_ids = {row.deduction_type_id for row in db.query(PayrollEmployeeDeductionSetting).filter(PayrollEmployeeDeductionSetting.employee_id == employee_id, PayrollEmployeeDeductionSetting.enabled.is_(True)).all()}
-    scheduled = Decimal("0")
-    scheduled_lines = []
-    if enabled_ids:
-        for debt in db.query(PayrollEmployeeDeduction).filter(PayrollEmployeeDeduction.employee_id == employee_id, PayrollEmployeeDeduction.deduction_type_id.in_(enabled_ids), PayrollEmployeeDeduction.status == "ACTIVE", PayrollEmployeeDeduction.start_date <= termination_date).all():
-            paid = _money(db.query(func.sum(PayrollCalculationDeduction.amount)).join(PayrollCalculation, PayrollCalculation.id == PayrollCalculationDeduction.calculation_id).join(PayrollPeriod, PayrollPeriod.id == PayrollCalculation.period_id).filter(PayrollCalculationDeduction.employee_deduction_id == debt.id, PayrollPeriod.status == "CLOSED").scalar())
-            remaining = max(Decimal("0"), _money(debt.original_amount) - paid)
-            applied = min(remaining, _money(debt.installment_amount))
-            scheduled += applied
-            if applied:scheduled_lines.append((debt,applied))
     settlement_seniority_days = max(Decimal("30"), preview["seniority_days"]) if use_seniority and preview["service_days"] > 0 else Decimal("0")
     seniority_amount = _money(_money(profile.monthly_salary) / 30 * settlement_seniority_days)
     additions = _money(other_additions)
     gross = _money(preview["vacation_amount"] + preview["bonus_amount"] + seniority_amount + additions)
-    deductions = _money(scheduled + _money(manual_deductions))
-    if not additions.is_finite() or not _money(manual_deductions).is_finite() or additions<0 or _money(manual_deductions)<0 or deductions>gross-preview['bonus_amount']:
+    deductions = Decimal(0)
+    if not additions.is_finite() or not _money(manual_deductions).is_finite() or additions<0 or _money(manual_deductions)<0:
         db.rollback()
-        return RedirectResponse('/payroll/settlements?error=Revise+las+deducciones%3A+no+pueden+ser+negativas+ni+consumir+el+aguinaldo+protegido',status_code=303)
+        return RedirectResponse('/payroll/settlements?error=Revise+los+importes%3A+deben+ser+finitos+y+no+negativos',status_code=303)
     row = PayrollSettlement(employee_id=employee_id, branch_id=profile.employee.branch_id, termination_date=termination_date, reason_code=reason_code, reason_detail=reason_detail.strip(), salary_snapshot=_money(profile.monthly_salary), service_days=preview["service_days"], vacation_days=preview["vacation_days"], vacation_amount=preview["vacation_amount"], bonus_days=preview["bonus_days"], bonus_amount=preview["bonus_amount"], seniority_days=settlement_seniority_days, seniority_amount=seniority_amount, other_additions=additions, deductions_amount=deductions, gross_amount=gross, net_amount=_money(gross - deductions), apply_seniority=use_seniority, created_by=user.email)
     db.add(row)
     db.flush()
-    for debt,amount in scheduled_lines:
-        db.add(PayrollSettlementDeduction(settlement_id=row.id,employee_deduction_id=debt.id,amount=amount))
+    from ..core import payroll_settlement_debts as settlement_debts
+    settlement_debts.apply(db,row,manual_deductions)
     db.commit()
     return RedirectResponse(f"/payroll/settlements?branch_id={row.branch_id}&ok=Liquidacion+calculada+en+borrador", status_code=303)
+
+
+@router.post("/payroll/settlements/{settlement_id}/refresh-debts")
+def refresh_settlement_debts(settlement_id: int, request: Request, db: Session = Depends(get_db)):
+    user = _browser_admin(request,db)
+    payroll_ledger.lock(db)
+    row = db.query(PayrollSettlement).filter_by(id=settlement_id,status='DRAFT').with_for_update().first()
+    if not row:raise HTTPException(404,'Borrador no disponible')
+    _check_accounting_branch(db,user,row)
+    from ..core import payroll_settlement_debts as service
+    profile=db.query(PayrollEmployeeProfile).filter_by(employee_id=row.employee_id,active=True).first()
+    if not profile:raise HTTPException(400,'Perfil laboral no disponible')
+    values=_benefit_preview(profile,profile.employee,row.termination_date)
+    if not values['start'] or row.termination_date<values['start']:raise HTTPException(400,'Revise la fecha de ingreso')
+    if _linked_accounting():
+        from ..core.payroll_benefits import balance
+        try:
+            vacation=balance(db,profile,row.termination_date)
+            values['vacation_days'],values['vacation_amount']=vacation['days'],vacation['amount']
+        except ValueError as exc:
+            db.rollback()
+            return RedirectResponse(f'/payroll/settlements?branch_id={row.branch_id}&error='+quote_plus(str(exc)),303)
+    for field in ('service_days','vacation_days','vacation_amount','bonus_days','bonus_amount'):setattr(row,field,values[field])
+    row.salary_snapshot=_money(profile.monthly_salary)
+    row.seniority_days=max(Decimal(30),values['seniority_days']) if row.apply_seniority and values['service_days']>0 else Decimal(0)
+    row.seniority_amount=_money(row.salary_snapshot/30*row.seniority_days)
+    row.gross_amount=_money(row.vacation_amount+row.bonus_amount+row.seniority_amount+row.other_additions)
+    review=service.read(row)
+    allocated=_money(db.query(func.sum(PayrollSettlementDeduction.amount)).filter_by(settlement_id=row.id).scalar())
+    manual=Decimal(review['manual_requested']) if review else max(Decimal(0),_money(row.deductions_amount)-allocated)
+    service.apply(db,row,manual)
+    db.commit()
+    return RedirectResponse(f'/payroll/settlements?branch_id={row.branch_id}&ok=Deudas+actualizadas%3B+revise+el+saldo+y+el+pago',303)
 
 
 @router.post("/payroll/settlements/{settlement_id}/pay")

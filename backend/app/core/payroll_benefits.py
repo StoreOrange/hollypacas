@@ -198,10 +198,13 @@ def record(db, profile, kind, effective, days, start, end, reason, token, actor,
             before={field:str(getattr(draft,field)) for field in fields}
             remaining=balance(db,profile,draft.termination_date)
             gross=money(Decimal(draft.gross_amount)-Decimal(draft.vacation_amount)+remaining['amount'])
-            if Decimal(draft.deductions_amount)>gross-Decimal(draft.bonus_amount):
-                raise ValueError('El pago dejaría descuentos excesivos en la liquidación. Ajusta o anula primero ese borrador')
+            if not draft.debt_review_json and Decimal(draft.deductions_amount)>gross-Decimal(draft.bonus_amount):
+                raise ValueError('El pago dejaría descuentos excesivos en la liquidación. Actualiza primero sus saldos de deudas')
             draft.vacation_days=remaining['days'];draft.vacation_amount=remaining['amount']
             draft.gross_amount=gross;draft.net_amount=money(gross-Decimal(draft.deductions_amount))
+            if draft.debt_review_json:
+                from . import payroll_settlement_debts as settlement_debts
+                settlement_debts.apply(db,draft,Decimal(settlement_debts.read(draft)['manual_requested']))
             db.add(PayrollVacationDraftAdjustment(movement_id=move.id,settlement_id=draft.id,before_json=json.dumps(before),after_json=json.dumps({field:str(getattr(draft,field)) for field in fields}),created_by=actor,created_at=web.local_now_naive()))
         db.flush()
     return move
@@ -251,13 +254,29 @@ def pay_settlement(db, row, profile, actor, method, journal_id, warehouse):
         for move in db.query(PayrollVacationMovement).filter_by(employee_id=profile.employee_id,kind='REST',status='ACTIVE').all():
             released=Decimal(db.query(func.sum(PayrollVacationRelease.days)).filter_by(movement_id=move.id).scalar() or ZERO)
             if released!=Decimal(move.days):raise ValueError('Cierra primero las planillas que incluyen el descanso remunerado del trabajador')
+    if row.debt_review_json:
+        from . import payroll_settlement_debts as settlement_debts
+        reviewed=settlement_debts.read(row)
+        current=settlement_debts.calculate(db,row.employee_id,row.termination_date,row.gross_amount,row.bonus_amount,Decimal(reviewed['manual_requested']))
+        if current!=reviewed:raise ValueError('Las deudas cambiaron. Usa Recalcular y actualizar deudas antes de confirmar el pago')
     # No trasladar el cese hacia atrás cuando ya se provisionó después de él.
     last=db.query(PayrollBenefitAccrual).filter_by(employee_id=profile.employee_id).order_by(PayrollBenefitAccrual.as_of.desc()).first()
     effective=max(today,last.as_of if last else today)
     accrued=sync_profile(db,profile,effective,actor)
     setting,expense,opening,liabilities=config(db)
-    journal,source=ledger.payment_journal(db,row,method,journal_id)
-    if method not in {'EFECTIVO','TRANSFERENCIA','CHEQUE'}:raise ValueError('Forma de pago inválida')
+    journal=source=None
+    if money(row.net_amount)>0:
+        if method not in {'EFECTIVO','TRANSFERENCIA','CHEQUE'}:raise ValueError('Forma de pago inválida')
+        journal,source=ledger.payment_journal(db,row,method,journal_id)
+        if method=='EFECTIVO':
+            from ..models.inventory import Bodega
+            if warehouse is None:
+                boxes=db.query(Bodega).filter_by(branch_id=row.branch_id,activo=True).all()
+                if len(boxes)==1:warehouse=boxes[0]
+            if not warehouse or not warehouse.activo or warehouse.branch_id!=row.branch_id:
+                raise ValueError('Selecciona la caja de esta sucursal para registrar la salida de efectivo')
+    elif money(row.net_amount)<0:
+        raise ValueError('Actualiza el borrador para separar el saldo de referencia del pago efectivo')
     lines=[]
     expected=[money(row.vacation_amount),money(row.bonus_amount),money(row.seniority_amount)]
     old=[Decimal(accrued.vacation_amount),Decimal(accrued.bonus_amount),Decimal(accrued.seniority_amount)]
@@ -282,8 +301,8 @@ def pay_settlement(db, row, profile, actor, method, journal_id, warehouse):
         deduction=ledger.account(db,ledger.settings(db).manual_deduction_id)
         lines.append(AccountingEntryLine(cuenta=deduction,debe=0,haber=manual,descripcion='Deducción manual autorizada de liquidación'))
     if money(row.net_amount):lines.append(AccountingEntryLine(cuenta=source,debe=0,haber=money(row.net_amount),descripcion='Pago neto de liquidación'))
-    entry=ledger.posted_entry(db,row,effective,f'LIQ-PAY-{row.id}','Liquidación final · '+row.employee.full_name,lines,actor,voucher_code='EGRESO',journal=journal)
-    move=PayrollVacationMovement(operation_key=f'LIQ{row.id:029d}',employee_id=row.employee_id,kind='SETTLEMENT',effective_date=row.termination_date,days=row.vacation_days,salary=row.salary_snapshot,amount=row.vacation_amount,reason=row.reason_detail,settlement_id=row.id,accounting_entry_id=entry.id,created_by=actor)
+    entry=ledger.posted_entry(db,row,effective,f'LIQ-PAY-{row.id}','Liquidación final · '+row.employee.full_name,lines,actor,voucher_code='EGRESO' if money(row.net_amount)>0 else 'DIARIO',journal=journal) if lines else None
+    move=PayrollVacationMovement(operation_key=f'LIQ{row.id:029d}',employee_id=row.employee_id,kind='SETTLEMENT',effective_date=row.termination_date,days=row.vacation_days,salary=row.salary_snapshot,amount=row.vacation_amount,reason=row.reason_detail,settlement_id=row.id,accounting_entry_id=entry.id if entry else None,created_by=actor)
     db.add(move);db.flush()
     if method=='EFECTIVO' and money(row.net_amount):
         adapter=SimpleNamespace(branch_id=row.branch_id,amount=row.net_amount,period=SimpleNamespace(accounting_payable_id=liabilities[0].id,code=f'Liquidación {row.id} · {row.employee.full_name}'))

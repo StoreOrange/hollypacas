@@ -214,6 +214,7 @@ class PayrollSettlement(Base):
     deductions_amount = Column(Numeric(14, 2), nullable=False, default=0)
     gross_amount = Column(Numeric(14, 2), nullable=False)
     net_amount = Column(Numeric(14, 2), nullable=False)
+    debt_review_json = Column(Text, nullable=True)
     apply_seniority = Column(Boolean, nullable=False, default=True)
     status = Column(String(20), nullable=False, default="DRAFT")
     created_by = Column(String(160), nullable=True)

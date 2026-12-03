@@ -46,9 +46,13 @@ def settlement_values(db,row,profile):
     days=max(Decimal(30),values['seniority_days']) if row.apply_seniority and values['service_days']>0 else Decimal(0)
     values['seniority_days']=days;values['seniority_amount']=b.money(Decimal(profile.monthly_salary)/30*days)
     gross=b.money(values['vacation_amount']+values['bonus_amount']+values['seniority_amount']+Decimal(row.other_additions))
-    if Decimal(row.deductions_amount)>gross-values['bonus_amount']:
+    if not row.debt_review_json and Decimal(row.deductions_amount)>gross-values['bonus_amount']:
         raise ValueError('La corrección deja descuentos excesivos en una liquidación en borrador. Ajusta o anula primero ese borrador')
     values.update(gross_amount=gross,net_amount=b.money(gross-Decimal(row.deductions_amount)),salary_snapshot=b.money(profile.monthly_salary))
+    if row.debt_review_json:
+        from . import payroll_settlement_debts as settlement_debts
+        review=settlement_debts.calculate(db,row.employee_id,row.termination_date,gross,values['bonus_amount'],Decimal(settlement_debts.read(row)['manual_requested']))
+        values['net_amount']=Decimal(review['payable'])
     return values
 
 
@@ -141,6 +145,9 @@ def apply(db,user,ident,new_date,reason,nonce,fingerprint,signature):
         ids.append(period.id)
     for row,values in view['draft_settlements']:
         for field in ('service_days','vacation_days','vacation_amount','bonus_days','bonus_amount','seniority_days','seniority_amount','salary_snapshot','gross_amount','net_amount'):setattr(row,field,values[field])
+        if row.debt_review_json:
+            from . import payroll_settlement_debts as settlement_debts
+            settlement_debts.apply(db,row,Decimal(settlement_debts.read(row)['manual_requested']))
     audit.draft_period_ids=json.dumps(ids);audit.draft_settlement_ids=json.dumps([r.id for r,_ in view['draft_settlements']])
     db.flush()
     return audit
