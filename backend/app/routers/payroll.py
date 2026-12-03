@@ -1838,9 +1838,15 @@ def payroll_settlements(request: Request, branch_id: str = "", as_of: str = "", 
         cutoff = date.fromisoformat(as_of) if as_of else web.local_today()
     except ValueError:
         cutoff = web.local_today()
-    query = db.query(PayrollEmployeeProfile).join(HREmployee).filter(PayrollEmployeeProfile.active.is_(True), HREmployee.status == "ACTIVE")
-    if branch_id.isdigit():
-        query = query.filter(HREmployee.branch_id == int(branch_id))
+    scope = web._user_scoped_branch_ids(db, user)
+    branches = db.query(Branch).filter(Branch.activo.is_(True)).order_by(Branch.id).all()
+    if scope:
+        branches = [b for b in branches if b.id in scope]
+    selected_branch = next((b for b in branches if str(b.id) == branch_id), None)
+    if branch_id and not selected_branch:
+        raise HTTPException(403, "Sucursal no autorizada")
+    selected_branch = selected_branch or next((b for b in branches if b.id == user.default_branch_id), None) or (branches[0] if branches else None)
+    query = db.query(PayrollEmployeeProfile).join(HREmployee).filter(PayrollEmployeeProfile.active.is_(True), HREmployee.status == "ACTIVE", HREmployee.branch_id == (selected_branch.id if selected_branch else -1))
     accruals = []
     for profile in query.order_by(HREmployee.full_name).all():
         values = _benefit_preview(profile,profile.employee,cutoff)
@@ -1852,8 +1858,8 @@ def payroll_settlements(request: Request, branch_id: str = "", as_of: str = "", 
             except ValueError:
                 values['vacation_days']=values['vacation_amount']=Decimal(0)
         accruals.append({'profile':profile,'employee':profile.employee,**values})
-    settlements = db.query(PayrollSettlement).order_by(PayrollSettlement.created_at.desc()).limit(100).all()
-    return request.app.state.templates.TemplateResponse("payroll_settlements.html", {"request": request, "user": user, "branches": db.query(Branch).filter(Branch.activo.is_(True)).order_by(Branch.name).all(), "accruals": accruals, "settlements": settlements, "as_of": cutoff, "journals": db.query(AccountingJournal).filter(AccountingJournal.active.is_(True),AccountingJournal.kind.in_(["CASH","BANK"])).all(), "warehouses": db.query(Bodega).all(), "linked_accounting": _linked_accounting()})
+    settlements = db.query(PayrollSettlement).filter(PayrollSettlement.branch_id == (selected_branch.id if selected_branch else -1)).order_by(PayrollSettlement.created_at.desc()).limit(100).all()
+    return request.app.state.templates.TemplateResponse("payroll_settlements.html", {"request": request, "user": user, "branches": branches, "selected_branch": selected_branch, "accruals": accruals, "settlements": settlements, "as_of": cutoff, "journals": db.query(AccountingJournal).filter(AccountingJournal.active.is_(True),AccountingJournal.kind.in_(["CASH","BANK"])).all(), "warehouses": db.query(Bodega).all(), "linked_accounting": _linked_accounting()})
 
 
 @router.post("/payroll/settlements")
@@ -1903,7 +1909,7 @@ def create_settlement(request: Request, employee_id: int = Form(...), terminatio
     for debt,amount in scheduled_lines:
         db.add(PayrollSettlementDeduction(settlement_id=row.id,employee_deduction_id=debt.id,amount=amount))
     db.commit()
-    return RedirectResponse("/payroll/settlements?ok=Liquidacion+calculada+en+borrador", status_code=303)
+    return RedirectResponse(f"/payroll/settlements?branch_id={row.branch_id}&ok=Liquidacion+calculada+en+borrador", status_code=303)
 
 
 @router.post("/payroll/settlements/{settlement_id}/pay")
@@ -1913,6 +1919,7 @@ def pay_settlement(settlement_id: int, request: Request, payment_method: str = F
     row = db.query(PayrollSettlement).filter(PayrollSettlement.id == settlement_id, PayrollSettlement.status == "DRAFT").with_for_update().first()
     if not row:
         return RedirectResponse("/payroll/settlements?error=Liquidacion+no+disponible", status_code=303)
+    _check_accounting_branch(db,user,row)
     profile = db.query(PayrollEmployeeProfile).filter(PayrollEmployeeProfile.employee_id == row.employee_id).first()
     if _linked_accounting():
         from ..core.payroll_benefits import pay_settlement as settle_benefits
@@ -1931,7 +1938,7 @@ def pay_settlement(settlement_id: int, request: Request, payment_method: str = F
         profile.active = False
     row.employee.status, row.employee.termination_date = "TERMINATED", row.termination_date
     db.commit()
-    return RedirectResponse("/payroll/settlements?ok=Liquidacion+pagada+y+acumulados+cerrados", status_code=303)
+    return RedirectResponse(f"/payroll/settlements?branch_id={row.branch_id}&ok=Liquidacion+pagada+y+acumulados+cerrados", status_code=303)
 
 
 @router.post("/payroll/settlements/{settlement_id}/void")
@@ -1940,9 +1947,10 @@ def void_settlement(settlement_id: int, request: Request, reason: str = Form(...
     row = db.query(PayrollSettlement).filter(PayrollSettlement.id == settlement_id, PayrollSettlement.status == "DRAFT").first()
     if not row:
         return RedirectResponse("/payroll/settlements?error=Solo+se+anulan+borradores", status_code=303)
+    _check_accounting_branch(db,user,row)
     row.status, row.void_reason, row.voided_by, row.voided_at = "VOID", reason.strip(), user.email, datetime.utcnow()
     db.commit()
-    return RedirectResponse("/payroll/settlements?ok=Liquidacion+anulada", status_code=303)
+    return RedirectResponse(f"/payroll/settlements?branch_id={row.branch_id}&ok=Liquidacion+anulada", status_code=303)
 
 
 @router.post('/payroll/accounting/config')
