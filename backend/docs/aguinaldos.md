@@ -1,0 +1,36 @@
+# Aguinaldos de Pacas Holl
+
+Módulo `/payroll/bonuses`, exclusivo de Hollpacas y administradores. Los accesos están junto a Liquidaciones y en Vacaciones y prestaciones. La entrada navideña dura 1.4 segundos y respeta movimiento reducido.
+
+## Flujo
+
+1. Consultar el año y sucursal. La consulta no contabiliza ni paga.
+2. Revisar la fecha laboral vigente (`contract_start`, o `hire_date` si falta), la base salarial y la fecha `bonus_paid_through`. Una discrepancia de fechas se bloquea para que se corrija por el flujo auditado existente.
+3. Generar una planilla en **borrador** con los empleados seleccionados. Guarda una fotografía por empleado y no mueve fondos. Puede anularse con motivo.
+4. Revisar el PDF, que identifica explícitamente el borrador y añade el detalle de cálculo y espacio para firmas.
+5. Registrar el pago de forma explícita: importe exacto, confirmación, diario de caja/banco y bodega de caja si se paga en efectivo. El pago, el asiento, el egreso y la fecha de cobertura se confirman juntos o se revierten juntos ante un error.
+6. Emitir la planilla final y el consolidado anual de pagos. Las fotografías pagadas no se recalculan al consultar el reporte.
+
+## Base laboral y salarial
+
+- Ciclo anual: 1 de diciembre anterior a 30 de noviembre del año seleccionado.
+- Base fija: salario mensual registrado en la última provisión disponible al corte; en su defecto la última planilla cerrada del mes de noviembre; si no existen esos registros, el perfil vigente, con aviso de verificación.
+- Base variable: máximo de seis importes ordinarios revisados (junio–noviembre) y referencia obligatoria del sustento. Se sugieren salario base más adiciones de planillas cerradas, excluyendo horas extra, para revisión; las adiciones pueden requerir depuración y no se aprueban automáticamente como salario ordinario.
+- Método documentado: días comerciales inclusivos 30/360; fin de mes normalizado al día 30, máximo 360 por ciclo. Importe = base mensual × días comerciales pendientes ÷ 360. Se muestran las fechas y la fórmula. Este cómputo comercial es la metodología del módulo; el texto legal establece la proporcionalidad, no una fórmula informática específica.
+- No se descuentan préstamos, INSS, IR, vacaciones ni ausencias protegidas. El módulo no liquida automáticamente retenciones alimentarias judiciales ni indemnización por mora; requieren revisión específica. Señala pagos después del 10 de diciembre.
+- Servicios de hasta un mes al corte se señalan para revisión de elegibilidad del art. 93. No se pagan automáticamente casos sin fecha, sin salario positivo en NIO, inactivos, ciclos anteriores sin cobertura registrada ni empleados con liquidación final en borrador.
+- La generación es del año vigente y tras completar el corte. Los reportes históricos permanecen disponibles. Cada sucursal tiene su propia planilla; el consolidado anual reúne las pagadas dentro del alcance del administrador.
+
+Fuente primaria revisada el 03/12/2026: [Código del Trabajo, Ley 185, artículos 93–97](https://www.mem.gob.ni/wp-content/uploads/2023/08/Ley-No.-185.pdf).
+
+## Contabilidad y protección contra duplicados
+
+Reutiliza `PayrollBenefitSetting` y `accounting_payroll`. No crea cuentas nuevas ni altera la configuración de prestaciones. El pasivo es `bonus_payable_id` (actualmente 21132, Aguinaldo por Pagar). El pago debita el pasivo y acredita la caja/banco; solo las diferencias entre el cálculo aprobado más la provisión del nuevo ciclo y el pasivo vigente ajustan `expense_id`. Se conserva el saldo de diciembre y solo se avanza `bonus_paid_through` al 30 de noviembre.
+
+La operación utiliza el mismo bloqueo transaccional de prestaciones. Revalida datos laborales, base, cobertura, fotografía de importes, ausencia de otra planilla del año y liquidaciones pendientes antes de pagar. Repetir la confirmación de una planilla pagada no vuelve a pagar. Un borrador modificado queda bloqueado. No se ofrecen anulaciones automáticas de pagos ya contabilizados.
+
+Nuevas tablas: `payroll_bonus_batches`, `payroll_bonus_lines`. No cambia columnas ni cálculos de salarios, vacaciones o indemnización existentes. Registrar el pago puede ajustar únicamente el componente de aguinaldo del acumulado vigente, con un asiento rastreable.
+
+## Validación
+
+Pruebas de cálculo, bloqueo de datos obsoletos, pago bancario, egreso de caja y reversión completa ante error. Prueba de confirmaciones simultáneas en un esquema PostgreSQL local desechable. Pruebas web de alcance, CSRF, revisión y confirmación de importes. Prueba de navegador con 17 empleados ficticios y contabilidad aislada, incluyendo borrador, PDF, pago, móvil y entrada navideña. No se generan pagos reales durante despliegue ni validación de producción.
