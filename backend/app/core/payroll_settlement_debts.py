@@ -10,7 +10,7 @@ def calculate(db,employee_id,cutoff,gross,bonus,manual=0):
     manual=amount(manual)
     if not manual.is_finite() or manual<0:raise ValueError('La deducción manual debe ser un importe positivo o cero')
     budget=max(Decimal(0),amount(gross)-amount(bonus));items=[];total=Decimal(0)
-    debts=db.query(PayrollEmployeeDeduction).filter(PayrollEmployeeDeduction.employee_id==employee_id,PayrollEmployeeDeduction.status=='ACTIVE',PayrollEmployeeDeduction.start_date<=cutoff).order_by(PayrollEmployeeDeduction.start_date,PayrollEmployeeDeduction.id).all()
+    debts=db.query(PayrollEmployeeDeduction).filter(PayrollEmployeeDeduction.employee_id==employee_id,PayrollEmployeeDeduction.status.in_(['ACTIVE','PAUSED']),PayrollEmployeeDeduction.start_date<=cutoff).order_by(PayrollEmployeeDeduction.start_date,PayrollEmployeeDeduction.id).all()
     for debt in debts:
         paid,_=_debt_paid(db,debt.id);remaining=max(Decimal(0),amount(debt.original_amount)-paid)
         if not remaining:continue

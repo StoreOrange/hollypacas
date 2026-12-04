@@ -31,6 +31,24 @@ def month_days(start, end):
     return total
 
 
+def service_years(start,as_of):
+    """Completed anniversaries plus actual fraction; leap years never add tenure."""
+    if not start or as_of<start:return ZERO
+    end=as_of+timedelta(days=1)
+    def anniversary(years):
+        year=start.year+years
+        return date(year,start.month,min(start.day,monthrange(year,start.month)[1]))
+    whole=end.year-start.year
+    if anniversary(whole)>end:whole-=1
+    previous,next_date=anniversary(whole),anniversary(whole+1)
+    return Decimal(whole)+Decimal((end-previous).days)/Decimal((next_date-previous).days)
+
+
+def seniority_entitlement(start,as_of):
+    years=service_years(start,as_of)
+    return min(Decimal(150),min(years,Decimal(3))*30+max(ZERO,years-3)*20)
+
+
 def balance(db, profile, as_of, exclude_settlement=None):
     start = profile.contract_start or profile.employee.hire_date
     if profile.vacation_paid_through:
@@ -243,6 +261,10 @@ def pay_settlement(db, row, profile, actor, method, journal_id, warehouse):
     from ..routers import web
     ledger.lock(db)
     if row.status!='DRAFT' or not profile or not profile.active:raise ValueError('La liquidación ya no está disponible para pago')
+    from . import payroll_settlement_validation as validation
+    validation.profile(profile,row.termination_date)
+    if money(row.gross_amount)!=money(Decimal(row.vacation_amount)+Decimal(row.bonus_amount)+Decimal(row.seniority_amount)+Decimal(row.other_additions)) or money(row.net_amount)!=money(Decimal(row.gross_amount)-Decimal(row.deductions_amount)):
+        raise ValueError('Los totales del borrador no coinciden. Recalcula la liquidación antes de pagar')
     today=web.local_today()
     if row.termination_date>today:raise ValueError('No se paga una liquidación con terminación futura')
     if db.query(PayrollVacationMovement.id).filter_by(employee_id=profile.employee_id,kind='REST',status='ACTIVE').filter(PayrollVacationMovement.date_to>row.termination_date).first():raise ValueError('Hay descansos que exceden la terminación; revisa el calendario antes de liquidar')
@@ -250,6 +272,11 @@ def pay_settlement(db, row, profile, actor, method, journal_id, warehouse):
     available=balance(db,profile,row.termination_date)
     if money(row.salary_snapshot)!=money(profile.monthly_salary) or abs(Decimal(row.vacation_days)-available['days'])>Decimal('.0001') or money(row.vacation_amount)!=available['amount']:
         raise ValueError('El saldo o salario cambió desde el borrador. Anula y vuelve a calcular la liquidación')
+    from ..routers.payroll import _benefit_preview
+    preview=_benefit_preview(profile,profile.employee,row.termination_date)
+    expected_seniority=validation.seniority(row,preview)
+    if row.service_days!=preview['service_days'] or money(row.bonus_amount)!=preview['bonus_amount'] or abs(Decimal(row.bonus_days)-preview['bonus_days'])>Decimal('.0001') or abs(Decimal(row.seniority_days)-expected_seniority)>Decimal('.0001') or money(row.seniority_amount)!=money(Decimal(profile.monthly_salary)/30*expected_seniority):
+        raise ValueError('Las prestaciones cambiaron desde el borrador. Recalcula y revisa la liquidación antes de pagar')
     if db.query(PayrollVacationMovement).filter_by(employee_id=profile.employee_id,kind='REST',status='ACTIVE').first():
         for move in db.query(PayrollVacationMovement).filter_by(employee_id=profile.employee_id,kind='REST',status='ACTIVE').all():
             released=Decimal(db.query(func.sum(PayrollVacationRelease.days)).filter_by(movement_id=move.id).scalar() or ZERO)

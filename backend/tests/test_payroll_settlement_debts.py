@@ -58,7 +58,8 @@ class SettlementDebtTests(unittest.TestCase):
   self.assertEqual(payroll._debt_paid(self.db,debt.id)[0],row.deductions_amount)
   self.assertLess(row.deductions_amount,debt.original_amount)
  def test_zero_payment_needs_no_journal_or_warehouse(self):
-  self.debt();row=self.create();row.gross_amount-=row.bonus_amount;row.bonus_amount=0;service.apply(self.db,row);self.db.flush()
+  self.profile.bonus_paid_through=self.case.today
+  self.debt();row=self.create();self.db.flush()
   self.assertEqual(row.net_amount,0)
   move=benefits.pay_settlement(self.db,row,self.profile,'QA','EFECTIVO',0,None)
   self.assertIsNone(move.cash_receipt_id)
@@ -100,4 +101,63 @@ class SettlementDebtTests(unittest.TestCase):
   with patch.object(payroll,'_browser_admin',return_value=self.case.user):
    response=payroll.payroll_settlements(req,branch_id=str(row.branch_id),as_of=self.case.today.isoformat(),db=self.db)
   html=response.body.decode();self.assertIn('Caja real QA',html);self.assertIn('Saldo de referencia: C$ -',html);self.assertIn('Deuda pendiente:',html);self.assertIn('Recalcular y actualizar deudas',html)
+ def test_paused_debt_remains_part_of_final_balance(self):
+  debt=self.debt(2500);debt.status='PAUSED';self.db.flush();row=self.create()
+  self.assertEqual(Decimal(service.read(row)['debt_total']),2500)
+ def test_other_income_is_included_in_gross_and_balanced_payment(self):
+  row=self.create();before=row.gross_amount;self.case.client.app.include_router(payroll.router)
+  with patch.object(payroll,'_browser_admin',return_value=self.case.user):
+   response=self.case.client.post(f'/payroll/settlements/{row.id}/refresh-debts',data={'other_additions':'1250.50','other_additions_detail':'Reconocimiento especial autorizado'},follow_redirects=False)
+  self.assertIn('ok=',response.headers['location']);self.assertEqual(row.gross_amount,before+Decimal('1250.50'))
+  self.assertEqual(row.other_additions_detail,'Reconocimiento especial autorizado')
+  move=benefits.pay_settlement(self.db,row,self.profile,'QA','TRANSFERENCIA',self.case.fixture.bank.id,None)
+  entry=self.db.get(self.case.fixture.web.AccountingEntry,move.accounting_entry_id)
+  self.assertEqual(entry.total_debe,entry.total_haber)
+ def test_other_income_requires_concept_and_two_decimals(self):
+  from app.core import payroll_settlement_validation as validation
+  for amount,detail in [('10',''),('-1','Caso'),('NaN','Caso'),('Infinity','Caso'),('2.001','Caso')]:
+   with self.subTest(amount=amount),self.assertRaises(ValueError):validation.additions(amount,detail)
+ def test_paid_bonus_change_invalidates_stale_draft(self):
+  row=self.create();self.profile.bonus_paid_through=self.case.today
+  with self.assertRaisesRegex(ValueError,'prestaciones cambiaron'):benefits.pay_settlement(self.db,row,self.profile,'QA','TRANSFERENCIA',self.case.fixture.bank.id,None)
+  self.assertEqual(row.status,'DRAFT')
+ def test_inactive_employee_with_active_profile_can_be_settled(self):
+  self.profile.employee.status='INACTIVE';row=self.create();self.assertEqual(row.status,'DRAFT')
+ def test_hire_date_conflict_is_not_silently_paid(self):
+  from app.core import payroll_settlement_validation as validation
+  self.profile.employee.hire_date=date(2026,8,31)
+  with self.assertRaisesRegex(ValueError,'difiere'):validation.profile(self.profile,self.case.today)
+ def test_exact_anniversaries_and_leap_year_do_not_inflate_seniority(self):
+  self.assertEqual(benefits.seniority_entitlement(date(2022,12,5),date(2026,12,4)),110)
+  self.assertEqual(benefits.seniority_entitlement(date(2023,3,1),date(2024,2,29)),30)
+  self.assertEqual(benefits.seniority_entitlement(date(2010,1,1),date(2026,12,4)),150)
+ def test_paid_seniority_keeps_the_original_tenure_tier(self):
+  self.profile.contract_start=self.profile.employee.hire_date=date(2022,12,5)
+  self.profile.seniority_paid_through=date(2025,12,4)
+  preview=payroll._benefit_preview(self.profile,self.profile.employee,date(2026,12,4))
+  self.assertEqual(preview['seniority_days'],20)
+ def test_closed_payroll_history_keeps_terminated_employee(self):
+  from app.models.payroll import PayrollPeriod,PayrollCalculation
+  period=PayrollPeriod(branch_id=self.profile.employee.branch_id,code='HIST-QA',date_from=date(2026,9,1),date_to=date(2026,9,15),pay_date=date(2026,9,15),status='CLOSED');self.db.add(period);self.db.flush()
+  calc=PayrollCalculation(period_id=period.id,employee_id=self.profile.employee_id,monthly_salary=30000,base_pay=15000,gross_pay=15000,net_pay=15000);self.db.add(calc);self.profile.employee.status='TERMINATED';self.db.commit()
+  request=Request({'type':'http','method':'GET','path':'/payroll/reports','query_string':b'','headers':[],'app':self.case.client.app});request.state.branding={'company_key':'hollywood_pacas'}
+  with patch.object(payroll,'_browser_admin',return_value=self.case.user):
+   response=payroll.payroll_period_html(period.id,request,db=self.db)
+  self.assertEqual([r.employee_id for rows in response.context['area_groups'].values() for r in rows],[self.profile.employee_id])
+ def test_duplicate_payment_does_not_create_second_entry(self):
+  row=self.create();self.case.client.app.include_router(payroll.router)
+  with patch.object(payroll,'_browser_admin',return_value=self.case.user):
+   first=self.case.client.post(f'/payroll/settlements/{row.id}/pay',data={'payment_method':'TRANSFERENCIA','journal_id':str(self.case.fixture.bank.id)},follow_redirects=False)
+   count=self.db.query(self.case.fixture.web.AccountingEntry).count()
+   second=self.case.client.post(f'/payroll/settlements/{row.id}/pay',data={'payment_method':'TRANSFERENCIA','journal_id':str(self.case.fixture.bank.id)},follow_redirects=False)
+  self.assertIn('ok=',first.headers['location']);self.assertIn('error=',second.headers['location'])
+  self.assertEqual(self.db.query(self.case.fixture.web.AccountingEntry).count(),count)
+ def test_void_cannot_change_paid_settlement(self):
+  row=self.create();row.status='PAID';self.db.commit();self.case.client.app.include_router(payroll.router)
+  with patch.object(payroll,'_browser_admin',return_value=self.case.user):
+   response=self.case.client.post(f'/payroll/settlements/{row.id}/void',data={'reason':'Revisión QA'},follow_redirects=False)
+  self.assertIn('error=',response.headers['location']);self.assertEqual(row.status,'PAID')
+ def test_tampered_totals_require_recalculation(self):
+  row=self.create();row.other_additions=100
+  with self.assertRaisesRegex(ValueError,'totales'):benefits.pay_settlement(self.db,row,self.profile,'QA','TRANSFERENCIA',self.case.fixture.bank.id,None)
 if __name__=='__main__':unittest.main()

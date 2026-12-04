@@ -1756,6 +1756,8 @@ def init_db() -> None:
             settlement_columns = {col["name"] for col in inspect(engine).get_columns("payroll_settlements")}
             if "debt_review_json" not in settlement_columns:
                 conn.execute(text("ALTER TABLE payroll_settlements ADD COLUMN debt_review_json TEXT"))
+            if "other_additions_detail" not in settlement_columns:
+                conn.execute(text("ALTER TABLE payroll_settlements ADD COLUMN other_additions_detail VARCHAR(300)"))
         if "payroll_employee_profiles" in table_names:
             profile_columns = {col["name"] for col in inspect(engine).get_columns("payroll_employee_profiles")}
             for column_name in ("vacation_paid_through", "bonus_paid_through", "seniority_paid_through"):

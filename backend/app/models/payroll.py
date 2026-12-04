@@ -211,6 +211,7 @@ class PayrollSettlement(Base):
     seniority_days = Column(Numeric(10, 4), nullable=False, default=0)
     seniority_amount = Column(Numeric(14, 2), nullable=False, default=0)
     other_additions = Column(Numeric(14, 2), nullable=False, default=0)
+    other_additions_detail = Column(String(300), nullable=True)
     deductions_amount = Column(Numeric(14, 2), nullable=False, default=0)
     gross_amount = Column(Numeric(14, 2), nullable=False)
     net_amount = Column(Numeric(14, 2), nullable=False)

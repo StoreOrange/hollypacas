@@ -173,10 +173,10 @@ def _benefit_preview(profile: PayrollEmployeeProfile, employee: HREmployee, as_o
     bonus_start = max(start, (profile.bonus_paid_through + timedelta(days=1)) if profile.bonus_paid_through else start)
     bonus_elapsed = max(0, (as_of - bonus_start).days + 1)
     bonus_days = month_days(bonus_start,as_of)
-    seniority_start = max(start, (profile.seniority_paid_through + timedelta(days=1)) if profile.seniority_paid_through else start)
-    seniority_elapsed = max(0, (as_of - seniority_start).days + 1)
-    service_years = Decimal(seniority_elapsed) / Decimal("365")
-    seniority_days = min(Decimal("150"), min(service_years, Decimal("3")) * Decimal("30") + max(Decimal("0"), service_years - Decimal("3")) * Decimal("20"))
+    from ..core.payroll_benefits import seniority_entitlement
+    seniority_days = seniority_entitlement(start,as_of)
+    if profile.seniority_paid_through:
+        seniority_days = max(Decimal(0),seniority_days-seniority_entitlement(start,profile.seniority_paid_through))
     return {"start": start, "service_days": service_days, "vacation_days": vacation_days, "vacation_amount": _money(salary / 30 * vacation_days), "bonus_days": bonus_days, "bonus_amount": _money(salary / 30 * bonus_days), "seniority_days": seniority_days, "seniority_amount": _money(salary / 30 * seniority_days)}
 
 
@@ -220,7 +220,6 @@ def payroll_home(request: Request, db: Session = Depends(get_db)):
             db.query(PayrollCalculation)
             .join(HREmployee, HREmployee.id == PayrollCalculation.employee_id)
             .filter(PayrollCalculation.period_id == selected_period.id)
-            .filter(HREmployee.status == "ACTIVE")
             .order_by(PayrollCalculation.employee_id)
             .all()
         )
@@ -1552,7 +1551,7 @@ def payroll_reports(request: Request, period_id: str = "", branch_id: str = "", 
         db.query(PayrollCalculation)
         .join(HREmployee, HREmployee.id == PayrollCalculation.employee_id)
         .outerjoin(HRArea, HRArea.id == HREmployee.area_id)
-        .filter(PayrollCalculation.period_id == selected.id, HREmployee.status == "ACTIVE")
+        .filter(PayrollCalculation.period_id == selected.id)
         .order_by(HRArea.name, HREmployee.full_name)
         .all()
         if selected else []
@@ -1570,11 +1569,11 @@ def payroll_reports(request: Request, period_id: str = "", branch_id: str = "", 
     adjustments = (
         db.query(PayrollAdjustment)
         .join(HREmployee, HREmployee.id == PayrollAdjustment.employee_id)
-        .filter(PayrollAdjustment.period_id == selected.id, HREmployee.status == "ACTIVE")
+        .filter(PayrollAdjustment.period_id == selected.id)
         .order_by(PayrollAdjustment.created_at.desc()).all()
         if selected else []
     )
-    debts = db.query(PayrollEmployeeDeduction).join(HREmployee).filter(HREmployee.status == "ACTIVE")
+    debts = db.query(PayrollEmployeeDeduction).join(HREmployee)
     if branch_id.isdigit():
         debts = debts.filter(HREmployee.branch_id == int(branch_id))
     debt_rows = []
@@ -1601,7 +1600,7 @@ def payroll_period_html(period_id: int, request: Request, db: Session = Depends(
         db.query(PayrollCalculation)
         .join(HREmployee, HREmployee.id == PayrollCalculation.employee_id)
         .outerjoin(HRArea, HRArea.id == HREmployee.area_id)
-        .filter(PayrollCalculation.period_id == period.id, HREmployee.status == "ACTIVE")
+        .filter(PayrollCalculation.period_id == period.id)
         .order_by(HRArea.name, HREmployee.full_name)
         .all()
     )
@@ -1745,7 +1744,7 @@ def payroll_period_pdf(period_id: int, request: Request, db: Session = Depends(g
     calculations = (
         db.query(PayrollCalculation)
         .join(HREmployee, HREmployee.id == PayrollCalculation.employee_id)
-        .filter(PayrollCalculation.period_id == period.id, HREmployee.status == "ACTIVE")
+        .filter(PayrollCalculation.period_id == period.id)
         .order_by(HREmployee.area_id, HREmployee.full_name)
         .all()
     )
@@ -1846,7 +1845,7 @@ def payroll_settlements(request: Request, branch_id: str = "", as_of: str = "", 
     if branch_id and not selected_branch:
         raise HTTPException(403, "Sucursal no autorizada")
     selected_branch = selected_branch or next((b for b in branches if b.id == user.default_branch_id), None) or (branches[0] if branches else None)
-    query = db.query(PayrollEmployeeProfile).join(HREmployee).filter(PayrollEmployeeProfile.active.is_(True), HREmployee.status == "ACTIVE", HREmployee.branch_id == (selected_branch.id if selected_branch else -1))
+    query = db.query(PayrollEmployeeProfile).join(HREmployee).filter(PayrollEmployeeProfile.active.is_(True), HREmployee.status.in_(["ACTIVE","INACTIVE"]), HREmployee.branch_id == (selected_branch.id if selected_branch else -1))
     accruals = []
     for profile in query.order_by(HREmployee.full_name).all():
         values = _benefit_preview(profile,profile.employee,cutoff)
@@ -1865,7 +1864,7 @@ def payroll_settlements(request: Request, branch_id: str = "", as_of: str = "", 
 
 
 @router.post("/payroll/settlements")
-def create_settlement(request: Request, employee_id: int = Form(...), termination_date: date = Form(...), reason_code: str = Form(...), reason_detail: str = Form(...), apply_seniority: Optional[str] = Form(None), other_additions: Decimal = Form(0), manual_deductions: Decimal = Form(0), db: Session = Depends(get_db)):
+def create_settlement(request: Request, employee_id: int = Form(...), termination_date: date = Form(...), reason_code: str = Form(...), reason_detail: str = Form(...), apply_seniority: Optional[str] = Form(None), other_additions: Decimal = Form(0), manual_deductions: Decimal = Form(0), db: Session = Depends(get_db), other_additions_detail: str = Form("")):
     user = _browser_admin(request, db)
     profile = db.query(PayrollEmployeeProfile).filter(PayrollEmployeeProfile.employee_id == employee_id, PayrollEmployeeProfile.active.is_(True)).first()
     if not profile or not profile.employee.branch_id:
@@ -1875,6 +1874,16 @@ def create_settlement(request: Request, employee_id: int = Form(...), terminatio
     if db.query(PayrollSettlement).filter(PayrollSettlement.employee_id == employee_id, PayrollSettlement.status.in_(["DRAFT", "PAID"])).first():
         return RedirectResponse("/payroll/settlements?error=El+empleado+ya+tiene+una+liquidacion+activa", status_code=303)
     _check_accounting_branch(db,user,profile.employee)
+    from ..core import payroll_settlement_validation as validation
+    try:
+        validation.profile(profile,termination_date)
+        if reason_code not in validation.REASONS or not 1<=len(reason_detail.strip())<=300:
+            raise ValueError('Selecciona un motivo válido y detállalo en un máximo de 300 caracteres')
+        additions,addition_detail=validation.additions(other_additions,other_additions_detail if isinstance(other_additions_detail,str) else '')
+        validation.money_input(manual_deductions,'Deducción manual')
+    except ValueError as exc:
+        db.rollback()
+        return RedirectResponse(f'/payroll/settlements?branch_id={profile.employee.branch_id}&error='+quote_plus(str(exc)),303)
     preview = _benefit_preview(profile, profile.employee, termination_date)
     if _linked_accounting():
         from ..core.payroll_benefits import balance
@@ -1889,13 +1898,12 @@ def create_settlement(request: Request, employee_id: int = Form(...), terminatio
     use_seniority = apply_seniority == "on"
     settlement_seniority_days = max(Decimal("30"), preview["seniority_days"]) if use_seniority and preview["service_days"] > 0 else Decimal("0")
     seniority_amount = _money(_money(profile.monthly_salary) / 30 * settlement_seniority_days)
-    additions = _money(other_additions)
     gross = _money(preview["vacation_amount"] + preview["bonus_amount"] + seniority_amount + additions)
     deductions = Decimal(0)
     if not additions.is_finite() or not _money(manual_deductions).is_finite() or additions<0 or _money(manual_deductions)<0:
         db.rollback()
         return RedirectResponse('/payroll/settlements?error=Revise+los+importes%3A+deben+ser+finitos+y+no+negativos',status_code=303)
-    row = PayrollSettlement(employee_id=employee_id, branch_id=profile.employee.branch_id, termination_date=termination_date, reason_code=reason_code, reason_detail=reason_detail.strip(), salary_snapshot=_money(profile.monthly_salary), service_days=preview["service_days"], vacation_days=preview["vacation_days"], vacation_amount=preview["vacation_amount"], bonus_days=preview["bonus_days"], bonus_amount=preview["bonus_amount"], seniority_days=settlement_seniority_days, seniority_amount=seniority_amount, other_additions=additions, deductions_amount=deductions, gross_amount=gross, net_amount=_money(gross - deductions), apply_seniority=use_seniority, created_by=user.email)
+    row = PayrollSettlement(employee_id=employee_id, branch_id=profile.employee.branch_id, termination_date=termination_date, reason_code=reason_code, reason_detail=reason_detail.strip(), salary_snapshot=_money(profile.monthly_salary), service_days=preview["service_days"], vacation_days=preview["vacation_days"], vacation_amount=preview["vacation_amount"], bonus_days=preview["bonus_days"], bonus_amount=preview["bonus_amount"], seniority_days=settlement_seniority_days, seniority_amount=seniority_amount, other_additions=additions, other_additions_detail=addition_detail, deductions_amount=deductions, gross_amount=gross, net_amount=_money(gross - deductions), apply_seniority=use_seniority, created_by=user.email)
     db.add(row)
     db.flush()
     from ..core import payroll_settlement_debts as settlement_debts
@@ -1905,7 +1913,7 @@ def create_settlement(request: Request, employee_id: int = Form(...), terminatio
 
 
 @router.post("/payroll/settlements/{settlement_id}/refresh-debts")
-def refresh_settlement_debts(settlement_id: int, request: Request, db: Session = Depends(get_db)):
+def refresh_settlement_debts(settlement_id: int, request: Request, db: Session = Depends(get_db), other_additions: Optional[Decimal] = Form(None), other_additions_detail: Optional[str] = Form(None)):
     user = _browser_admin(request,db)
     payroll_ledger.lock(db)
     row = db.query(PayrollSettlement).filter_by(id=settlement_id,status='DRAFT').with_for_update().first()
@@ -1914,6 +1922,14 @@ def refresh_settlement_debts(settlement_id: int, request: Request, db: Session =
     from ..core import payroll_settlement_debts as service
     profile=db.query(PayrollEmployeeProfile).filter_by(employee_id=row.employee_id,active=True).first()
     if not profile:raise HTTPException(400,'Perfil laboral no disponible')
+    from ..core import payroll_settlement_validation as validation
+    try:
+        validation.profile(profile,row.termination_date)
+        if isinstance(other_additions,Decimal):
+            row.other_additions,row.other_additions_detail=validation.additions(other_additions,other_additions_detail if isinstance(other_additions_detail,str) else row.other_additions_detail)
+    except ValueError as exc:
+        db.rollback()
+        return RedirectResponse(f'/payroll/settlements?branch_id={row.branch_id}&error='+quote_plus(str(exc)),303)
     values=_benefit_preview(profile,profile.employee,row.termination_date)
     if not values['start'] or row.termination_date<values['start']:raise HTTPException(400,'Revise la fecha de ingreso')
     if _linked_accounting():
@@ -1956,10 +1972,10 @@ def pay_settlement(settlement_id: int, request: Request, payment_method: str = F
             return RedirectResponse('/payroll/settlements?error='+quote_plus(str(getattr(exc,'detail',exc))),status_code=303)
     row.status, row.paid_by, row.paid_at = "PAID", user.email, datetime.utcnow()
     if profile:
-        profile.vacation_paid_through = row.termination_date
-        profile.bonus_paid_through = row.termination_date
+        profile.vacation_paid_through = max(profile.vacation_paid_through or row.termination_date,row.termination_date)
+        profile.bonus_paid_through = max(profile.bonus_paid_through or row.termination_date,row.termination_date)
         if row.apply_seniority:
-            profile.seniority_paid_through = row.termination_date
+            profile.seniority_paid_through = max(profile.seniority_paid_through or row.termination_date,row.termination_date)
         profile.active = False
     row.employee.status, row.employee.termination_date = "TERMINATED", row.termination_date
     db.commit()
@@ -1969,7 +1985,10 @@ def pay_settlement(settlement_id: int, request: Request, payment_method: str = F
 @router.post("/payroll/settlements/{settlement_id}/void")
 def void_settlement(settlement_id: int, request: Request, reason: str = Form(...), db: Session = Depends(get_db)):
     user = _browser_admin(request, db)
-    row = db.query(PayrollSettlement).filter(PayrollSettlement.id == settlement_id, PayrollSettlement.status == "DRAFT").first()
+    if not 5<=len(reason.strip())<=240:
+        return RedirectResponse('/payroll/settlements?error=Indica+un+motivo+de+anulacion+de+5+a+240+caracteres',303)
+    payroll_ledger.lock(db)
+    row = db.query(PayrollSettlement).filter(PayrollSettlement.id == settlement_id, PayrollSettlement.status == "DRAFT").with_for_update().first()
     if not row:
         return RedirectResponse("/payroll/settlements?error=Solo+se+anulan+borradores", status_code=303)
     _check_accounting_branch(db,user,row)
