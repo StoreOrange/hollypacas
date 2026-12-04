@@ -42,3 +42,5 @@ Pruebas de cálculo, bloqueo de datos obsoletos, pago bancario, egreso de caja y
 La interfaz y la generación de planillas colocan estos participantes después de los colaboradores ordinarios. La fecha de cálculo exclusiva queda congelada en el detalle de la planilla y en su evidencia. Al pagar, la contabilización utiliza Aguinaldo por Pagar y regulariza únicamente la provisión de aguinaldo disponible; no llama al devengo ordinario de vacaciones/antigüedad. La fecha de aguinaldo pagado hasta se actualiza para evitar un segundo pago, manteniendo inactivos los perfiles que ya lo estaban.
 
 Las inclusiones en una planilla existente solo se realizan en borradores, con copia previa y revalidación de total/sucursal. Las planillas pagadas no se alteran. Pruebas: `tests.test_payroll_bonus_only`.
+
+La participación exclusiva puede guardar `salary_base` para la base autorizada de aguinaldo del ciclo, sin cambiar el salario de la ficha ordinaria. La base exclusiva queda incluida en la evidencia y firma de validación; su cambio exige actualizar el borrador antes de pagarlo. No se modifica una planilla pagada.

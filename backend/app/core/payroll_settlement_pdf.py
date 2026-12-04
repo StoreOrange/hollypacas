@@ -14,17 +14,17 @@ from .payroll_settlement_debts import read
 REASONS={'DISMISSAL_UNJUSTIFIED':'Despido sin causa justificada','DISMISSAL_JUSTIFIED':'Despido con causa justificada','RESIGNATION':'Renuncia','MUTUAL_AGREEMENT':'Mutuo acuerdo','CONTRACT_END':'Finalización de contrato','OTHER':'Otro motivo'}
 
 
-def build(row,company,generated,legacy_lines=(),movement=None):
+def build(row,company,generated,legacy_lines=(),movement=None,vacation_summary=None):
     company=company or {};output=io.BytesIO();name=company.get('trade_name') or 'PACAS HOLL'
     doc=SimpleDocTemplate(output,pagesize=letter,leftMargin=18*mm,rightMargin=18*mm,topMargin=14*mm,bottomMargin=15*mm,title=f'Liquidación LIQ-{row.id:06d}',author=name)
     ink=colors.HexColor('#202C3B');red=colors.HexColor('#A52833');gray=colors.HexColor('#667085');soft=colors.HexColor('#F5F6F8')
     body=ParagraphStyle('Body',fontName='Helvetica',fontSize=10,leading=13,textColor=ink)
     bold=ParagraphStyle('Bold',parent=body,fontName='Helvetica-Bold')
     small=ParagraphStyle('Small',parent=body,fontSize=8,leading=11,textColor=gray)
-    title=ParagraphStyle('Title',parent=bold,fontSize=19,leading=23)
+    title=ParagraphStyle('Title',parent=bold,fontSize=16,leading=20)
     section=ParagraphStyle('Section',parent=bold,textColor=red,spaceBefore=9,spaceAfter=5,keepWithNext=True)
-    total_label=ParagraphStyle('TotalLabel',parent=bold,fontSize=11,leading=15,textColor=colors.white)
-    total_value=ParagraphStyle('TotalValue',parent=bold,fontSize=25,leading=30,textColor=colors.white,alignment=2)
+    total_label=ParagraphStyle('TotalLabel',parent=bold,fontSize=11,leading=15)
+    total_value=ParagraphStyle('TotalValue',parent=bold,fontSize=12,leading=16,alignment=2)
     right=ParagraphStyle('Right',parent=body,alignment=2)
     def p(value,style=body):return Paragraph(escape(str(value if value is not None else '-')).replace('\n','<br/>'),style)
     def cash(value):return f'C$ {Decimal(str(value or 0)):,.2f}'
@@ -35,8 +35,6 @@ def build(row,company,generated,legacy_lines=(),movement=None):
     identifier=f'LIQ-{row.id:06d}';state={'DRAFT':'BORRADOR - NO PAGADO','PAID':'PAGO REGISTRADO','VOID':'ANULADO - NO VÁLIDO PARA PAGO'}.get(row.status,row.status)
     story=[p(name,title),p('LIQUIDACIÓN FINAL DE EMPLEO',section),p(f'{identifier} | {row.branch.name} | {state}',small)]
     if company.get('ruc'):story.append(p('RUC: '+str(company['ruc']),small))
-    hero=Table([[p('TOTAL A PAGAR',total_label),p(cash(row.net_amount),total_value)]],colWidths=[doc.width*.43,doc.width*.57]);hero.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,-1),red),('VALIGN',(0,0),(-1,-1),'MIDDLE'),('LEFTPADDING',(0,0),(-1,-1),12),('RIGHTPADDING',(0,0),(-1,-1),12),('TOPPADDING',(0,0),(-1,-1),10),('BOTTOMPADDING',(0,0),(-1,-1),10)]))
-    story += [Spacer(1,5*mm),hero]
     if row.status=='PAID':story.append(p('Pago registrado el '+local(row.paid_at)+' - Nicaragua.',small))
     elif row.status=='DRAFT':story.append(p('Borrador para revisión. No acredita pago.',small))
     else:story.append(p('Documento anulado. El importe no autoriza pago.',small))
@@ -47,19 +45,31 @@ def build(row,company,generated,legacy_lines=(),movement=None):
         [p('Ingreso: '+dt(start)),p('Salida: '+dt(row.termination_date))],
         [p('Motivo: '+REASONS.get(row.reason_code,row.reason_code)),p('Servicio: '+str(row.service_days)+' días')],
     ],[doc.width*.58,doc.width*.42])]
-    income=[('Vacaciones',row.vacation_amount),('Aguinaldo',row.bonus_amount),('Indemnización',row.seniority_amount)]
+    if vacation_summary:
+        income=[('Vacaciones acumuladas del período completo',vacation_summary['gross'])]
+        if vacation_summary['paid']:
+            dates=vacation_summary['payment_dates']
+            label='Menos: vacaciones pagadas'+(' '+dt(dates[0]) if len(dates)==1 else '')
+            income.append((label,-Decimal(vacation_summary['paid'])))
+        if vacation_summary['rest']:income.append(('Menos: vacaciones disfrutadas',-Decimal(vacation_summary['rest'])))
+    else:income=[('Vacaciones pendientes registradas',row.vacation_amount)]
+    income += [('Aguinaldo',row.bonus_amount),('Indemnización',row.seniority_amount)]
     if row.other_additions:income.append(('Otros ingresos'+(' - '+row.other_additions_detail if row.other_additions_detail else ''),row.other_additions))
-    income += [('TOTAL INGRESOS',row.gross_amount),('DESCUENTO APLICADO',-Decimal(row.deductions_amount))]
-    story += [p('Resumen de la liquidación',section),table([[p(label,bold if i>=len(income)-2 else body),p(cash(value),right)] for i,(label,value) in enumerate(income)],[doc.width*.70,doc.width*.30])]
+    income.append(('Total prestaciones e ingresos',row.gross_amount))
     review=read(row)
     if review:
-        applied_debt=sum((Decimal(item['applied']) for item in review['debts']),Decimal(0))
-        debt_rows=[('Deuda total antes de liquidar',review['debt_total']),('Descuento de deuda aplicado',applied_debt),('DEUDA QUE QUEDA PENDIENTE',review['remaining'])]
-    else:
-        debt_rows=[('Deuda total antes de liquidar','No registrada'),('Descuento de deuda aplicado',sum((Decimal(line.amount) for line in legacy_lines),Decimal(0))),('Deuda que queda pendiente','No registrada')]
-    story += [p('Deuda del colaborador',section),table([[p(label,bold if i==2 else body),p(value if value=='No registrada' else cash(value),right)] for i,(label,value) in enumerate(debt_rows)],[doc.width*.70,doc.width*.30])]
-    if review and Decimal(review['manual_applied']):story.append(p('Deducción manual incluida en el descuento: '+cash(review['manual_applied']),small))
-    if review and Decimal(review['remaining']):story.append(p('Queda deuda pendiente; no se descontó del aguinaldo.',small))
+        applied=sum((Decimal(item['applied']) for item in review['debts']),Decimal(0))
+        if Decimal(review['debt_total']):
+            label='Abono a deuda consolidada (total '+cash(review['debt_total'])+')'
+            if Decimal(review['remaining']):label+='\nSaldo de deuda pendiente: '+cash(review['remaining'])
+            income.append((label,-applied))
+        if Decimal(review['manual_applied']):income.append(('Deducción manual autorizada',-Decimal(review['manual_applied'])))
+    elif row.deductions_amount:income.append(('Deuda y deducciones aplicadas',-Decimal(row.deductions_amount)))
+    rows=[[p(label,bold if label=='Total prestaciones e ingresos' else body),p(cash(value),right)] for label,value in income]
+    rows.append([p('TOTAL A PAGAR',total_label),p(cash(row.net_amount),total_value)])
+    calculation=table(rows,[doc.width*.72,doc.width*.28],padding=6)
+    calculation.setStyle(TableStyle([('LINEABOVE',(0,-1),(-1,-1),.8,ink),('BACKGROUND',(0,-1),(-1,-1),soft)]))
+    story += [p('Cálculo de la liquidación',section),calculation]
     if row.status=='PAID' and movement:
         refs=[]
         if movement.accounting_entry_id:refs.append('Asiento #'+str(movement.accounting_entry_id))

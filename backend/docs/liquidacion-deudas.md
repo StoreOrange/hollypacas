@@ -40,3 +40,9 @@ Pruebas: `python -m unittest tests.test_payroll_settlement_pdf tests.test_payrol
 ## Formato simple
 
 La pantalla y el PDF muestran un único total de deuda anterior a la liquidación, el descuento aplicado y la deuda restante. Se elimina del documento el listado por préstamo y el saldo de referencia, que continúan disponibles en los datos internos de auditoría. **TOTAL A PAGAR** usa el neto guardado, se muestra al inicio del PDF en una banda destacada y en el resumen de la pantalla. Los ingresos, descuento y firmas se presentan de forma compacta; el documento habitual ocupa una hoja. Los estados borrador/pagado/anulado se conservan. El cambio es de presentación y no recalcula ni modifica importes financieros.
+
+## Vacaciones pagadas previamente y total al final
+
+El documento presenta el cálculo del período completo, resta los pagos de vacaciones registrados y coloca un único **TOTAL A PAGAR** al final, en tamaño moderado. La deuda se resume en una sola línea de cálculo que identifica el total consolidado, el importe efectivamente aplicado y, cuando existe, el remanente. Se elimina el bloque de deuda repetido y el encabezado de total grande.
+
+`payroll_settlement_vacation_summary` reconstruye el ingreso utilizado desde los días de servicio y la fecha de salida guardados, calcula vacaciones del período y toma movimientos CASH/REST activos hasta el cese. Excluye SETTLEMENT para no descontar la propia liquidación; no usa la fecha global pagada hasta posterior al cierre como inicio del período. Solo presenta ese desglose cuando concilia exactamente con el saldo registrado. Si el historial no concilia, conserva el pendiente guardado, sin fabricar ajustes. No se modifican pagos anteriores ni se vuelve a descontar el pago previo del saldo neto.

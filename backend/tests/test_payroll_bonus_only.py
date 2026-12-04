@@ -44,4 +44,10 @@ class BonusOnlyTests(unittest.TestCase):
   choices={self.profile.employee_id:{'basis':'FIXED'},other.employee_id:{'basis':'FIXED'}}
   row=service.make_draft(self.db,2026,self.profile.employee.branch_id,choices,uuid4().hex,'QA');self.db.flush()
   self.assertEqual(row.lines[-1].employee_id,self.profile.employee_id)
+ def test_exclusive_salary_base_does_not_change_ordinary_salary(self):
+  self.participant.salary_base=17000;self.db.flush()
+  values=service.calculate(self.db,self.profile,2026)
+  self.assertEqual(values['salary'],17000);self.assertEqual(values['amount'],Decimal('12750.00'))
+  self.assertEqual(self.profile.monthly_salary,5000);self.assertFalse(self.profile.active)
+  row=self.draft();self.assertEqual(row.total_amount,Decimal('12750.00'))
 if __name__=='__main__':unittest.main()

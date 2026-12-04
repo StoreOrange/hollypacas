@@ -1860,7 +1860,9 @@ def payroll_settlements(request: Request, branch_id: str = "", as_of: str = "", 
     settlements = db.query(PayrollSettlement).filter(PayrollSettlement.branch_id == (selected_branch.id if selected_branch else -1)).order_by(PayrollSettlement.created_at.desc()).limit(100).all()
     from ..core import payroll_settlement_debts as settlement_debts
     reviews = {row.id: settlement_debts.read(row) for row in settlements}
-    return request.app.state.templates.TemplateResponse("payroll_settlements.html", {"request": request, "user": user, "branches": branches, "selected_branch": selected_branch, "accruals": accruals, "settlements": settlements, "debt_reviews": reviews, "as_of": cutoff, "journals": db.query(AccountingJournal).filter(AccountingJournal.active.is_(True),AccountingJournal.kind.in_(["CASH","BANK"])).all(), "warehouses": db.query(Bodega).all(), "linked_accounting": _linked_accounting()})
+    from ..core.payroll_settlement_vacation_summary import build as vacation_summary
+    vacation_reviews = {row.id: vacation_summary(db,row) for row in settlements}
+    return request.app.state.templates.TemplateResponse("payroll_settlements.html", {"request": request, "user": user, "branches": branches, "selected_branch": selected_branch, "accruals": accruals, "settlements": settlements, "debt_reviews": reviews, "vacation_reviews": vacation_reviews, "as_of": cutoff, "journals": db.query(AccountingJournal).filter(AccountingJournal.active.is_(True),AccountingJournal.kind.in_(["CASH","BANK"])).all(), "warehouses": db.query(Bodega).all(), "linked_accounting": _linked_accounting()})
 
 
 @router.post("/payroll/settlements")
@@ -1964,7 +1966,8 @@ def settlement_report_pdf(settlement_id: int, request: Request, db: Session = De
     from ..models.payroll import PayrollVacationMovement
     lines=db.query(PayrollSettlementDeduction).filter_by(settlement_id=row.id).order_by(PayrollSettlementDeduction.id).all()
     movement=db.query(PayrollVacationMovement).filter_by(settlement_id=row.id).first()
-    data=build(row,web._company_profile_payload(db),web.local_now_naive(),lines,movement)
+    from ..core.payroll_settlement_vacation_summary import build as vacation_summary
+    data=build(row,web._company_profile_payload(db),web.local_now_naive(),lines,movement,vacation_summary(db,row))
     return StreamingResponse(BytesIO(data),media_type='application/pdf',headers={'Content-Disposition':f'inline; filename="liquidacion-{row.id:06d}.pdf"','Cache-Control':'no-store'})
 
 

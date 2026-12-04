@@ -69,7 +69,12 @@ def calculate(db,profile,year,basis='FIXED',months=None,reference=''):
     evidence={'basis':basis,'reference':reference.strip()}
     if participant:evidence['bonus_only']={'id':participant.id,'year':participant.year,'hire_date':str(participant.hire_date),'reason':participant.reason}
     if basis=='FIXED':
-        salary,source=fixed_salary(db,profile,end);evidence['source']=source
+        if participant and participant.salary_base is not None:
+            salary=ledger.amount(participant.salary_base)
+            evidence['bonus_only']['salary_base']=str(salary)
+            source='Base exclusiva de aguinaldo autorizada para este ciclo'
+        else:salary,source=fixed_salary(db,profile,end)
+        evidence['source']=source
     elif basis=='VARIABLE':
         if not months or len(months)!=6 or len(reference.strip())<5:raise ValueError('El salario variable requiere seis importes ordinarios y una referencia del sustento')
         values=[ledger.amount(value) for value in months]

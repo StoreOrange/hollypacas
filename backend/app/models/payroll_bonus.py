@@ -57,6 +57,7 @@ class PayrollBonusOnlyParticipant(Base):
     year=Column(Integer,nullable=False)
     employee_id=Column(Integer,ForeignKey('hr_employees.id'),nullable=False)
     hire_date=Column(Date,nullable=False)
+    salary_base=Column(Numeric(14,2),nullable=True)
     reason=Column(String(400),nullable=False)
     created_by=Column(String(160),nullable=False)
     created_at=Column(DateTime,nullable=False,default=datetime.utcnow)

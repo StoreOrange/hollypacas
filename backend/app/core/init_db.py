@@ -1752,6 +1752,10 @@ def init_db() -> None:
                 conn.execute(text("ALTER TABLE payroll_calculations ADD COLUMN late_minutes INTEGER NOT NULL DEFAULT 0"))
             if "late_deduction" not in calc_columns:
                 conn.execute(text("ALTER TABLE payroll_calculations ADD COLUMN late_deduction NUMERIC(14,2) NOT NULL DEFAULT 0"))
+        if "payroll_bonus_only_participants" in table_names:
+            bonus_only_columns = {col["name"] for col in inspect(engine).get_columns("payroll_bonus_only_participants")}
+            if "salary_base" not in bonus_only_columns:
+                conn.execute(text("ALTER TABLE payroll_bonus_only_participants ADD COLUMN salary_base NUMERIC(14,2)"))
         if "payroll_settlements" in table_names:
             settlement_columns = {col["name"] for col in inspect(engine).get_columns("payroll_settlements")}
             if "debt_review_json" not in settlement_columns:
