@@ -100,7 +100,7 @@ class SettlementDebtTests(unittest.TestCase):
   req.state.branding={'company_key':'hollywood_pacas'}
   with patch.object(payroll,'_browser_admin',return_value=self.case.user):
    response=payroll.payroll_settlements(req,branch_id=str(row.branch_id),as_of=self.case.today.isoformat(),db=self.db)
-  html=response.body.decode();self.assertIn('Caja real QA',html);self.assertIn('Saldo de referencia: C$ -',html);self.assertIn('Deuda pendiente:',html);self.assertIn('Recalcular y actualizar deudas',html)
+  html=response.body.decode();self.assertIn('Caja real QA',html);self.assertIn('TOTAL A PAGAR',html);self.assertIn('Deuda total antes de liquidar:',html);self.assertNotIn('Saldo de referencia:',html);self.assertIn('Deuda pendiente:',html);self.assertIn('Recalcular y actualizar deudas',html)
  def test_paused_debt_remains_part_of_final_balance(self):
   debt=self.debt(2500);debt.status='PAUSED';self.db.flush();row=self.create()
   self.assertEqual(Decimal(service.read(row)['debt_total']),2500)

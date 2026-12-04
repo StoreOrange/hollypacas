@@ -36,3 +36,7 @@ El documento tamaño carta incluye empresa/RUC, colaborador, identificación, fe
 BORRADOR, PAGO REGISTRADO y ANULADO aparecen explícitos en encabezado y pie. Solo un documento con pago registrado muestra los datos de pago y referencias contables/caja disponibles. No se presenta un borrador como recibo ni se incluyen cláusulas de renuncia general. Los totales se mantienen juntos y cada página conserva el identificador de la liquidación.
 
 Pruebas: `python -m unittest tests.test_payroll_settlement_pdf tests.test_payroll_settlement_debts tests.test_payroll_branch_selection`. Revisión visual de un PDF de prueba de dos páginas; apertura inline, controles de sucursal y ausencia de movimientos de dinero.
+
+## Formato simple
+
+La pantalla y el PDF muestran un único total de deuda anterior a la liquidación, el descuento aplicado y la deuda restante. Se elimina del documento el listado por préstamo y el saldo de referencia, que continúan disponibles en los datos internos de auditoría. **TOTAL A PAGAR** usa el neto guardado, se muestra al inicio del PDF en una banda destacada y en el resumen de la pantalla. Los ingresos, descuento y firmas se presentan de forma compacta; el documento habitual ocupa una hoja. Los estados borrador/pagado/anulado se conservan. El cambio es de presentación y no recalcula ni modifica importes financieros.
