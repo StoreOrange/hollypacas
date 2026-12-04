@@ -26,3 +26,13 @@ Fuente: https://www.poderjudicial.gob.ni/carrerajudicial/pdf/codigo_trabajo_nica
 - La anulación toma el mismo bloqueo de transacción que el pago para impedir una anulación concurrente después de pagar. Se prueba en un esquema PostgreSQL local aislado, que se elimina al terminar.
 
 Validación: 91 pruebas de liquidaciones, deudas, prestaciones, fechas, sucursales y aguinaldos; prueba concurrente PostgreSQL pagar/anular. La auditoría de producción es de solo lectura; no selecciona colaboradores ni registra pagos o terminaciones reales. La validación cubre el salario fijo registrado y los campos actuales del sistema; convenios especiales, salarios variables e indemnizaciones judiciales necesitan su sustento específico.
+
+## Documento formal imprimible
+
+Cada registro del historial muestra **Imprimir liquidación PDF** debajo del nombre del colaborador. Abre `/payroll/settlements/{id}/report.pdf` en una pestaña nueva, con acceso de administrador y validación de sucursal. Imprimir no paga, recalcula, termina contratos ni crea asientos.
+
+El documento tamaño carta incluye empresa/RUC, colaborador, identificación, fechas utilizadas, motivo, salario y días de cálculo, prestaciones, ingresos especiales con concepto, deuda/aplicación/pendiente, deducción manual, neto y firmas. Las cifras se toman de los importes guardados; el ingreso usado se reconstruye desde la fecha de cese y los días de servicio guardados. Los saldos históricos de deudas provienen de la revisión congelada. Para registros anteriores sin revisión, se identifican los saldos no registrados y se muestran únicamente las aplicaciones guardadas, sin sustituirlos por saldos actuales.
+
+BORRADOR, PAGO REGISTRADO y ANULADO aparecen explícitos en encabezado y pie. Solo un documento con pago registrado muestra los datos de pago y referencias contables/caja disponibles. No se presenta un borrador como recibo ni se incluyen cláusulas de renuncia general. Los totales se mantienen juntos y cada página conserva el identificador de la liquidación.
+
+Pruebas: `python -m unittest tests.test_payroll_settlement_pdf tests.test_payroll_settlement_debts tests.test_payroll_branch_selection`. Revisión visual de un PDF de prueba de dos páginas; apertura inline, controles de sucursal y ausencia de movimientos de dinero.

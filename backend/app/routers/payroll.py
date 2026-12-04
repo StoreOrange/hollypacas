@@ -1953,6 +1953,21 @@ def refresh_settlement_debts(settlement_id: int, request: Request, db: Session =
     return RedirectResponse(f'/payroll/settlements?branch_id={row.branch_id}&ok=Deudas+actualizadas%3B+revise+el+saldo+y+el+pago',303)
 
 
+@router.get("/payroll/settlements/{settlement_id}/report.pdf")
+def settlement_report_pdf(settlement_id: int, request: Request, db: Session = Depends(get_db)):
+    user=_browser_admin(request,db)
+    row=db.query(PayrollSettlement).filter_by(id=settlement_id).first()
+    if not row:raise HTTPException(404,'Liquidación no encontrada')
+    _check_accounting_branch(db,user,row)
+    from . import web
+    from ..core.payroll_settlement_pdf import build
+    from ..models.payroll import PayrollVacationMovement
+    lines=db.query(PayrollSettlementDeduction).filter_by(settlement_id=row.id).order_by(PayrollSettlementDeduction.id).all()
+    movement=db.query(PayrollVacationMovement).filter_by(settlement_id=row.id).first()
+    data=build(row,web._company_profile_payload(db),web.local_now_naive(),lines,movement)
+    return StreamingResponse(BytesIO(data),media_type='application/pdf',headers={'Content-Disposition':f'inline; filename="liquidacion-{row.id:06d}.pdf"','Cache-Control':'no-store'})
+
+
 @router.post("/payroll/settlements/{settlement_id}/pay")
 def pay_settlement(settlement_id: int, request: Request, payment_method: str = Form("EFECTIVO"), journal_id: int = Form(0), cash_bodega_id: int = Form(0), db: Session = Depends(get_db)):
     user = _browser_admin(request, db)
