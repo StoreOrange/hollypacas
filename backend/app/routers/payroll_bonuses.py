@@ -5,12 +5,13 @@ from decimal import Decimal
 from types import SimpleNamespace
 from urllib.parse import quote_plus,urlparse
 from uuid import uuid4
+from sqlalchemy import or_
 from fastapi import APIRouter,Depends,Request,HTTPException
 from fastapi.responses import RedirectResponse,Response
 from ..core.deps import get_db
 from ..core.security import SECRET_KEY
 from ..core import payroll_bonus as service,accounting_payroll as ledger
-from ..models.payroll_bonus import PayrollBonusBatch,PayrollBonusLine
+from ..models.payroll_bonus import PayrollBonusBatch,PayrollBonusLine,PayrollBonusOnlyParticipant
 from ..models.payroll import PayrollEmployeeProfile,PayrollBenefitSetting
 from ..models.attendance import HREmployee
 from ..models.user import Branch
@@ -66,14 +67,17 @@ def home(request:Request,db=Depends(get_db)):
     requested=request.query_params.get('branch_id','');branch=next((b for b in branches if str(b.id)==requested),None)
     if requested and not branch:raise HTTPException(403,'Sucursal no autorizada')
     branch=branch or (branches[0] if branches else None)
-    profiles=db.query(PayrollEmployeeProfile).join(HREmployee).filter(PayrollEmployeeProfile.active.is_(True),HREmployee.status=='ACTIVE')
+    participants={p.employee_id:p for p in db.query(PayrollBonusOnlyParticipant).filter_by(year=year).all()}
+    only_ids=set(participants)
+    profiles=db.query(PayrollEmployeeProfile).join(HREmployee).filter(or_((PayrollEmployeeProfile.active.is_(True)) & (HREmployee.status=='ACTIVE'),PayrollEmployeeProfile.employee_id.in_(only_ids)))
     profiles=profiles.filter(HREmployee.branch_id==branch.id).order_by(HREmployee.full_name).all() if branch else []
+    profiles.sort(key=lambda p:(p.employee_id in only_ids,p.employee.full_name.casefold()))
     occupied={line.employee_id:line.batch for line in db.query(PayrollBonusLine).join(PayrollBonusBatch).filter(PayrollBonusBatch.year==year,PayrollBonusBatch.status.in_(['DRAFT','PAID'])).all() if not scope or line.batch.branch_id in scope}
     rows=[]
     for profile in profiles:
         try:values=service.calculate(db,profile,year);error=''
         except ValueError as exc:values={};error=str(exc)
-        rows.append(dict(profile=profile,values=values,error=error,existing=occupied.get(profile.employee_id),history=service.salary_history(db,profile,year)))
+        rows.append(dict(profile=profile,values=values,error=error,existing=occupied.get(profile.employee_id),history=service.salary_history(db,profile,year),bonus_only=profile.employee_id in only_ids,report_hire_date=participants[profile.employee_id].hire_date if profile.employee_id in participants else (profile.contract_start or profile.employee.hire_date)))
     batches=db.query(PayrollBonusBatch).filter_by(year=year)
     if branch:batches=batches.filter_by(branch_id=branch.id)
     elif scope:batches=batches.filter(PayrollBonusBatch.branch_id.in_(scope))

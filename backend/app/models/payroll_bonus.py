@@ -1,6 +1,6 @@
 """Annual thirteenth-month payroll; immutable snapshots after generation."""
 from datetime import datetime
-from sqlalchemy import Column,Integer,String,Date,DateTime,Numeric,Text,ForeignKey
+from sqlalchemy import Column,Integer,String,Date,DateTime,Numeric,Text,ForeignKey,UniqueConstraint
 from sqlalchemy.orm import relationship
 from ..database import Base
 
@@ -47,3 +47,16 @@ class PayrollBonusLine(Base):
     fingerprint=Column(String(64),nullable=False)
     batch=relationship('PayrollBonusBatch',back_populates='lines')
     employee=relationship('HREmployee')
+
+
+class PayrollBonusOnlyParticipant(Base):
+    """Explicit annual eligibility without activating ordinary payroll or benefits."""
+    __tablename__='payroll_bonus_only_participants'
+    __table_args__=(UniqueConstraint('year','employee_id',name='uq_bonus_only_employee_year'),)
+    id=Column(Integer,primary_key=True)
+    year=Column(Integer,nullable=False)
+    employee_id=Column(Integer,ForeignKey('hr_employees.id'),nullable=False)
+    hire_date=Column(Date,nullable=False)
+    reason=Column(String(400),nullable=False)
+    created_by=Column(String(160),nullable=False)
+    created_at=Column(DateTime,nullable=False,default=datetime.utcnow)

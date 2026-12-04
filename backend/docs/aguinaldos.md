@@ -34,3 +34,11 @@ Nuevas tablas: `payroll_bonus_batches`, `payroll_bonus_lines`. No cambia columna
 ## Validación
 
 Pruebas de cálculo, bloqueo de datos obsoletos, pago bancario, egreso de caja y reversión completa ante error. Prueba de confirmaciones simultáneas en un esquema PostgreSQL local desechable. Pruebas web de alcance, CSRF, revisión y confirmación de importes. Prueba de navegador con 17 empleados ficticios y contabilidad aislada, incluyendo borrador, PDF, pago, móvil y entrada navideña. No se generan pagos reales durante despliegue ni validación de producción.
+
+## Participantes exclusivos de aguinaldo
+
+`payroll_bonus_only_participants` habilita explícitamente a un colaborador para un año y una fecha de ingreso utilizada solo en aguinaldos. No activa la ficha ni el perfil ordinario, no cambia su fecha laboral general ni genera vacaciones o indemnización. La inclusión guarda responsable, motivo y fecha de registro. No habilita a empleados ya terminados ni elude la comprobación de pagos anteriores.
+
+La interfaz y la generación de planillas colocan estos participantes después de los colaboradores ordinarios. La fecha de cálculo exclusiva queda congelada en el detalle de la planilla y en su evidencia. Al pagar, la contabilización utiliza Aguinaldo por Pagar y regulariza únicamente la provisión de aguinaldo disponible; no llama al devengo ordinario de vacaciones/antigüedad. La fecha de aguinaldo pagado hasta se actualiza para evitar un segundo pago, manteniendo inactivos los perfiles que ya lo estaban.
+
+Las inclusiones en una planilla existente solo se realizan en borradores, con copia previa y revalidación de total/sucursal. Las planillas pagadas no se alteran. Pruebas: `tests.test_payroll_bonus_only`.
