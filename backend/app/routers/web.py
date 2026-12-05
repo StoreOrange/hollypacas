@@ -24222,6 +24222,7 @@ def report_depositos_export(
     user: User = Depends(_require_user_web),
 ):
     _enforce_permission(request, user, "access.reports")
+    from ..core.deposit_pdf import observation,draw_observation
     company_profile = _company_profile_payload(db)
     start_date, end_date, branch_id = _depositos_report_filters(request)
     depositos = (
@@ -24329,7 +24330,9 @@ def report_depositos_export(
         subtotal_cs = Decimal("0")
         subtotal_usd = Decimal("0")
         for dep in group["rows"]:
-            if y < bottom_margin + 38:
+            note,note_height=observation(dep,width-left_margin-right_margin-16)
+            row_height=17+(note_height+10 if note else 0)
+            if y < bottom_margin + row_height + 36:
                 c.showPage()
                 y = _draw_page_header()
                 y = _draw_group_header(y, group_title)
@@ -24355,6 +24358,9 @@ def report_depositos_export(
                 c.setFillColor(colors.black)
             c.drawString(left_margin + 360, y, vendedor_text[:20])
             y -= 17
+            if note:
+                draw_observation(c,note,left_margin+8,y+3,note_height)
+                y -= note_height+10
 
         y -= 6
         c.setFont("Times-Bold", 11)
@@ -26788,6 +26794,7 @@ def sales_depositos_export(
     user: User = Depends(_require_admin_web),
 ):
     _enforce_permission(request, user, "access.sales.depositos")
+    from ..core.deposit_pdf import observation,draw_observation
     company_profile = _company_profile_payload(db)
     start_date, end_date, vendedor_q, banco_q, moneda_q = _depositos_filters(request)
     branch, bodega = _resolve_branch_bodega(db, user)
@@ -26854,11 +26861,7 @@ def sales_depositos_export(
             grouped_map[key]["rows"].append(dep)
         grouped_list = sorted(grouped_map.values(), key=lambda row: (row["metodo"], row["banco"]))
 
-        total_count = 0
-        for group in grouped_list:
-            if y < 90:
-                c.showPage()
-                y = 560
+        def _draw_deposit_group_header(y, group):
             c.setFillColor(colors.HexColor("#1e3a8a"))
             c.roundRect(24, y - 6, width - 48, 16, 4, fill=1, stroke=0)
             c.setFillColor(colors.white)
@@ -26879,12 +26882,25 @@ def sales_depositos_export(
             c.line(24, y, width - 24, y)
             y -= 10
 
+            return y
+
+        total_count = 0
+        for group in grouped_list:
+            first_note,first_height=observation(group['rows'][0],width-60,font_size=7)
+            first_row_height=12+(first_height+9 if first_note else 0)
+            if y < first_row_height+138:
+                c.showPage()
+                y = 560
+            y = _draw_deposit_group_header(y, group)
+
             subtotal_cs = Decimal("0")
             subtotal_usd = Decimal("0")
             for dep in group["rows"]:
-                if y < 90:
+                note,note_height=observation(dep,width-60,font_size=7)
+                row_height=12+(note_height+9 if note else 0)
+                if y < row_height+100:
                     c.showPage()
-                    y = 560
+                    y = _draw_deposit_group_header(560, group)
                 monto_cs = Decimal(str(dep.monto_cs or 0))
                 monto_usd = Decimal(str(dep.monto_usd or 0))
                 total_count += 1
@@ -26904,6 +26920,9 @@ def sales_depositos_export(
                 c.setFillColor(colors.black)
                 c.drawString(305, y, dep.vendedor.nombre if dep.vendedor else "-")
                 y -= 12
+                if note:
+                    draw_observation(c,note,30,y+2,note_height)
+                    y -= note_height+9
                 subtotal_cs += display_cs
                 subtotal_usd += display_usd
 
