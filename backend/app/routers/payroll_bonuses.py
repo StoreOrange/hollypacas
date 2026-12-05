@@ -86,15 +86,21 @@ def home(request:Request,db=Depends(get_db)):
     journals=db.query(AccountingJournal).filter(AccountingJournal.active.is_(True),AccountingJournal.kind.in_(['CASH','BANK'])).all()
     journals=[j for j in journals if not j.branch_id or (branch and j.branch_id==branch.id)]
     warehouses=db.query(Bodega).filter_by(activo=True,branch_id=branch.id).all() if branch else []
+    available_count=sum(not row['error'] and not row['existing'] for row in rows)
+    existing_drafts=[batch for batch in batches if batch.status=='DRAFT']
+    row_by_employee={row['profile'].employee_id:row for row in rows}
+    needs_update=any(any(line.employee_id not in row_by_employee or row_by_employee[line.employee_id]['error'] or row_by_employee[line.employee_id]['values'].get('fingerprint')!=line.fingerprint for line in batch.lines) for batch in existing_drafts)
+    generated_total=sum((batch.total_amount for batch in batches if batch.status in ['DRAFT','PAID']),Decimal(0))
     setting=db.get(PayrollBenefitSetting,1)
     payable=db.get(web.CuentaContable,setting.bonus_payable_id) if setting else None
     expense=db.get(web.CuentaContable,setting.expense_id) if setting else None
-    return request.app.state.templates.TemplateResponse('payroll_bonuses.html',dict(request=request,user=user,year=year,today=today,start=start,end=end,rows=rows,branches=branches,branch=branch,batches=batches,entries=entries,journals=journals,warehouses=warehouses,config=setting,payable=payable,expense=expense,token=uuid4().hex,csrf=csrf(request,user),law_url=service.LAW_URL))
+    return request.app.state.templates.TemplateResponse('payroll_bonuses.html',dict(request=request,user=user,year=year,today=today,start=start,end=end,rows=rows,branches=branches,branch=branch,batches=batches,entries=entries,journals=journals,warehouses=warehouses,config=setting,payable=payable,expense=expense,available_count=available_count,existing_drafts=existing_drafts,needs_update=needs_update,generated_total=generated_total,token=uuid4().hex,csrf=csrf(request,user),law_url=service.LAW_URL))
 
 
 @router.post('/payroll/bonuses/draft')
 async def draft(request:Request,db=Depends(get_db)):
     user=access(request,db);form=await form_data(request,user)
+    year=branch=None
     try:
         year=int(form.get('year',''));branch=int(form.get('branch_id',''));_check_accounting_branch(db,user,SimpleNamespace(branch_id=branch))
         if not form.get('reviewed'):raise ValueError('Confirma las fechas y bases salariales antes de generar')
@@ -104,10 +110,18 @@ async def draft(request:Request,db=Depends(get_db)):
             if ident in choices:raise ValueError('Empleado duplicado en la solicitud')
             basis=str(form.get(f'basis_{ident}','FIXED'))
             choices[ident]=dict(basis=basis,months=[form.get(f'month_{ident}_{i}','') for i in range(6)] if basis=='VARIABLE' else None,reference=str(form.get(f'reference_{ident}','')))
+        ledger.lock(db)
+        existing=db.query(PayrollBonusBatch).filter_by(year=year,branch_id=branch,status='DRAFT').order_by(PayrollBonusBatch.id.desc()).with_for_update().first()
+        if existing:
+            row=service.refresh_draft(db,existing,choices,str(form.get('operation_key','')),user.email)
+            updated=row.id!=existing.id
+            db.commit()
+            return back((f'Planilla AG-{year}-{row.id:05d} actualizada con los colaboradores elegibles; se excluyen aguinaldos ya cubiertos.' if updated else f'La planilla AG-{year}-{row.id:05d} ya está generada. Abre Ver planilla generada o Planilla PDF.'),year=year,branch=branch)
+        if not choices:raise ValueError('No hay colaboradores nuevos seleccionados. Los ya incluidos o pagados no se duplican.')
         row=service.make_draft(db,year,branch,choices,str(form.get('operation_key','')),user.email)
         db.commit();return back(f'AG-{row.year}-{row.id:05d} generada en borrador. No se ha pagado ni contabilizado.',year=year,branch=branch)
     except (ValueError,HTTPException,ArithmeticError) as exc:
-        db.rollback();return back(exc,True)
+        db.rollback();return back(exc,True,year=year,branch=branch)
 
 
 @router.post('/payroll/bonuses/{ident}/pay')

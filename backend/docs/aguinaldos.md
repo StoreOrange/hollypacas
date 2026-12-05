@@ -44,3 +44,11 @@ La interfaz y la generación de planillas colocan estos participantes después d
 Las inclusiones en una planilla existente solo se realizan en borradores, con copia previa y revalidación de total/sucursal. Las planillas pagadas no se alteran. Pruebas: `tests.test_payroll_bonus_only`.
 
 La participación exclusiva puede guardar `salary_base` para la base autorizada de aguinaldo del ciclo, sin cambiar el salario de la ficha ordinaria. La base exclusiva queda incluida en la evidencia y firma de validación; su cambio exige actualizar el borrador antes de pagarlo. No se modifica una planilla pagada.
+
+## Selección inicial y planillas ya generadas
+
+Los colaboradores elegibles aparecen seleccionados por defecto. Los incluidos en una planilla activa se muestran marcados y bloqueados, con su estado; no se vuelven a enviar como nuevas inclusiones. Cuando no quedan nuevos elegibles y existe un borrador, el formulario muestra **Ver planilla generada** y **Planilla PDF**, conservando el total ya generado en lugar de mostrar cero. La selección global refleja el estado de las casillas disponibles.
+
+Una solicitud antigua sin empleados seleccionados reutiliza el borrador cuando sus colaboradores e importes siguen vigentes. Si está desactualizado, la actualización conserva el original como ANULADO y genera un nuevo BORRADOR auditado, excluyendo aguinaldos ya cubiertos e incorporando los nuevos colaboradores seleccionados. Sin borrador, una selección vacía explícita no se transforma en una inclusión no revisada. Se mantienen revisión, CSRF, alcance por sucursal y protección contra doble pago. Pruebas: `tests.test_payroll_bonus_web` y `tests/browser_bonus_roster.py` (Firefox móvil/desktop).
+
+La actualización no modifica planillas pagadas, no registra pagos ni borra los detalles del borrador original. Mantiene la elección salarial y el sustento de los colaboradores que permanecen. Una persona inactiva sin evidencia de aguinaldo cubierto requiere revisión; no se la excluye silenciosamente. Los reintentos y formularios antiguos no generan duplicados ni reutilizan como resultado un borrador ya anulado.

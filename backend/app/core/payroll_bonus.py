@@ -1,13 +1,15 @@
 """Reviewed annual bonus, protected from ordinary payroll deductions and double payment."""
 import hashlib,json,re
+from uuid import uuid4
 from calendar import monthrange
 from datetime import date,datetime,timedelta
 from decimal import Decimal
 from types import SimpleNamespace
-from sqlalchemy import func
+from sqlalchemy import func,or_
 from . import accounting_payroll as ledger,payroll_benefits as benefits
 from ..models.payroll import PayrollEmployeeProfile,PayrollBenefitAccrual,PayrollSettlement,PayrollCalculation,PayrollPeriod
 from ..models.payroll_bonus import PayrollBonusBatch,PayrollBonusLine,PayrollBonusOnlyParticipant
+from ..models.attendance import HREmployee
 from ..models.sales import AccountingEntryLine
 
 ZERO=Decimal('0')
@@ -114,6 +116,47 @@ def make_draft(db,year,branch_id,choices,token,actor):
     batch.total_amount=ledger.amount(batch.total_amount)
     if batch.total_amount<=0 or batch.total_amount>MAX_MONEY:raise ValueError('El total de la planilla está fuera del límite monetario')
     db.add(batch);db.flush();return batch
+
+
+def refresh_draft(db,batch,extra_choices,token,actor):
+    """Reuse unchanged drafts; replace stale drafts with an audited VOID + DRAFT."""
+    ledger.lock(db);db.refresh(batch,with_for_update=True)
+    if batch.status!='DRAFT':raise ValueError('Solo se actualizan planillas en borrador')
+    if not re.fullmatch('[a-f0-9]{32}',token or ''):raise ValueError('Recarga el formulario antes de actualizar la planilla')
+    _,end=cycle(batch.year)
+    only_ids={p.employee_id for p in db.query(PayrollBonusOnlyParticipant).filter_by(year=batch.year).all()}
+    old={line.employee_id:line for line in batch.lines};covered_ids=set()
+    for line in batch.lines:
+        profile=db.query(PayrollEmployeeProfile).filter_by(employee_id=line.employee_id).first()
+        covered=profile and profile.bonus_paid_through and (profile.bonus_paid_through>=end or (profile.employee.termination_date and profile.bonus_paid_through>=profile.employee.termination_date))
+        if covered:covered_ids.add(line.employee_id)
+        if not profile or (not covered and (profile.employee.branch_id!=batch.branch_id or profile.employee.status=='TERMINATED' or (line.employee_id not in only_ids and (not profile.active or profile.employee.status!='ACTIVE')))):
+            raise ValueError(line.employee_name+': revisa su derecho pendiente antes de excluirlo; no hay fecha de aguinaldo cubierto')
+    profiles=db.query(PayrollEmployeeProfile).join(HREmployee).filter(HREmployee.branch_id==batch.branch_id,or_((PayrollEmployeeProfile.active.is_(True)) & (HREmployee.status=='ACTIVE'),PayrollEmployeeProfile.employee_id.in_(only_ids))).all()
+    if set(extra_choices)-({p.employee_id for p in profiles}|covered_ids):raise ValueError('La selección incluye colaboradores fuera del listado elegible de la sucursal')
+    selected={};computed={}
+    for profile in profiles:
+        ident=profile.employee_id
+        if ident not in old and ident not in extra_choices:continue
+        if profile.employee.status=='TERMINATED' or (profile.bonus_paid_through and profile.bonus_paid_through>=end):continue
+        occupied=db.query(PayrollBonusLine.id).join(PayrollBonusBatch).filter(PayrollBonusLine.employee_id==ident,PayrollBonusBatch.year==batch.year,PayrollBonusBatch.status.in_(['DRAFT','PAID']),PayrollBonusBatch.id!=batch.id).first()
+        if occupied:raise ValueError(profile.employee.full_name+': ya está incluido en otra planilla activa')
+        if ident in extra_choices:choice=extra_choices[ident]
+        else:
+            line=old[ident];evidence=json.loads(line.evidence_json)
+            choice=dict(basis=line.salary_basis,months=[m['amount'] for m in evidence.get('months',[])] or None,reference=evidence.get('reference',''))
+        try:computed[ident]=calculate(db,profile,batch.year,**choice)
+        except ValueError as exc:raise ValueError(profile.employee.full_name+': '+str(exc))
+        selected[ident]=choice
+    if not selected:raise ValueError('No quedan colaboradores con aguinaldo pendiente en este borrador. Revisa o anula la planilla anterior.')
+    if set(computed)==set(old) and all(old[ident].fingerprint==value['fingerprint'] and old[ident].amount==value['amount'] for ident,value in computed.items()):return batch
+    batch.status='VOID';batch.voided_by=actor;batch.voided_at=datetime.utcnow();batch.void_reason='Actualización de colaboradores elegibles y pagos ya cubiertos'
+    db.flush()
+    replacement_token=uuid4().hex if db.query(PayrollBonusBatch.id).filter_by(operation_key=token).first() else token
+    replacement=make_draft(db,batch.year,batch.branch_id,selected,replacement_token,actor)
+    removed=[line.employee_name for ident,line in old.items() if ident not in selected]
+    batch.void_reason=(f'Reemplazada por AG-{replacement.year}-{replacement.id:05d}. Actualización de elegibles.'+(' Se excluyen por aguinaldo cubierto: '+', '.join(removed) if removed else ''))[:400]
+    db.flush();return replacement
 
 
 def pay(db,batch,actor,method,journal_id,warehouse):
