@@ -1969,7 +1969,9 @@ def settlement_report_pdf(settlement_id: int, request: Request, db: Session = De
     lines=db.query(PayrollSettlementDeduction).filter_by(settlement_id=row.id).order_by(PayrollSettlementDeduction.id).all()
     movement=db.query(PayrollVacationMovement).filter_by(settlement_id=row.id).first()
     from ..core.payroll_settlement_vacation_summary import build as vacation_summary
-    data=build(row,web._company_profile_payload(db),web.local_now_naive(),lines,movement,vacation_summary(db,row))
+    from ..core.payroll_settlement_detail import build as settlement_detail
+    vacation=vacation_summary(db,row)
+    data=build(row,web._company_profile_payload(db),web.local_now_naive(),lines,movement,vacation,settlement_detail(db,row,vacation))
     return StreamingResponse(BytesIO(data),media_type='application/pdf',headers={'Content-Disposition':f'inline; filename="liquidacion-{row.id:06d}.pdf"','Cache-Control':'no-store'})
 
 
