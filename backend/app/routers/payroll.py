@@ -1898,7 +1898,7 @@ def create_settlement(request: Request, employee_id: int = Form(...), terminatio
     if not preview["start"] or termination_date < preview["start"]:
         return RedirectResponse("/payroll/settlements?error=Revise+la+fecha+de+ingreso", status_code=303)
     use_seniority = apply_seniority == "on"
-    settlement_seniority_days = max(Decimal("30"), preview["seniority_days"]) if use_seniority and preview["service_days"] > 0 else Decimal("0")
+    settlement_seniority_days = max(Decimal("0"), preview["seniority_days"]) if use_seniority and preview["service_days"] > 0 else Decimal("0")
     seniority_amount = _money(_money(profile.monthly_salary) / 30 * settlement_seniority_days)
     gross = _money(preview["vacation_amount"] + preview["bonus_amount"] + seniority_amount + additions)
     deductions = Decimal(0)
@@ -1944,7 +1944,7 @@ def refresh_settlement_debts(settlement_id: int, request: Request, db: Session =
             return RedirectResponse(f'/payroll/settlements?branch_id={row.branch_id}&error='+quote_plus(str(exc)),303)
     for field in ('service_days','vacation_days','vacation_amount','bonus_days','bonus_amount'):setattr(row,field,values[field])
     row.salary_snapshot=_money(profile.monthly_salary)
-    row.seniority_days=max(Decimal(30),values['seniority_days']) if row.apply_seniority and values['service_days']>0 else Decimal(0)
+    row.seniority_days=validation.seniority(row,values)
     row.seniority_amount=_money(row.salary_snapshot/30*row.seniority_days)
     row.gross_amount=_money(row.vacation_amount+row.bonus_amount+row.seniority_amount+row.other_additions)
     review=service.read(row)

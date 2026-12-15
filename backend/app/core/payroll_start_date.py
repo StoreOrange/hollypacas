@@ -43,7 +43,8 @@ def figures(db,profile,today,strict=True):
 def settlement_values(db,row,profile):
     values=figures(db,profile,row.termination_date)
     if row.termination_date<profile.contract_start:raise ValueError('La nueva fecha es posterior al cese de una liquidación en borrador. Revisa o anula primero ese borrador')
-    days=max(Decimal(30),values['seniority_days']) if row.apply_seniority and values['service_days']>0 else Decimal(0)
+    from .payroll_settlement_validation import seniority
+    days=seniority(row,values)
     values['seniority_days']=days;values['seniority_amount']=b.money(Decimal(profile.monthly_salary)/30*days)
     gross=b.money(values['vacation_amount']+values['bonus_amount']+values['seniority_amount']+Decimal(row.other_additions))
     if not row.debt_review_json and Decimal(row.deductions_amount)>gross-values['bonus_amount']:

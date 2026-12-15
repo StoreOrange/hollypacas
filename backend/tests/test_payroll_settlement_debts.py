@@ -19,10 +19,10 @@ class SettlementDebtTests(unittest.TestCase):
  def tearDown(self):self.case.tearDown()
  def debt(self,total=100000,installment=100):
   row=PayrollEmployeeDeduction(employee_id=self.profile.employee_id,deduction_type_id=self.kind.id,description='Préstamo pendiente QA',original_amount=total,installment_amount=installment,installment_count=10,start_date=date(2026,9,1),status='ACTIVE');self.db.add(row);self.db.flush();return row
- def create(self):
+ def create(self,apply_seniority=None):
   req=Request({'type':'http','method':'POST','path':'/payroll/settlements','query_string':b'','headers':[]})
   with patch.object(payroll,'_browser_admin',return_value=self.case.user):
-   result=payroll.create_settlement(req,employee_id=self.profile.employee_id,termination_date=self.case.today,reason_code='RESIGNATION',reason_detail='Terminación QA revisada',apply_seniority=None,other_additions=Decimal(0),manual_deductions=Decimal(0),db=self.db)
+   result=payroll.create_settlement(req,employee_id=self.profile.employee_id,termination_date=self.case.today,reason_code='RESIGNATION',reason_detail='Terminación QA revisada',apply_seniority=apply_seniority,other_additions=Decimal(0),manual_deductions=Decimal(0),db=self.db)
   self.assertIn('ok=',result.headers['location']);return self.db.query(PayrollSettlement).one()
  def test_full_debt_without_enabled_setting_generates_negative_reference(self):
   debt=self.debt();row=self.create();review=service.read(row)
@@ -127,6 +127,24 @@ class SettlementDebtTests(unittest.TestCase):
   from app.core import payroll_settlement_validation as validation
   self.profile.employee.hire_date=date(2026,8,31)
   with self.assertRaisesRegex(ValueError,'difiere'):validation.profile(self.profile,self.case.today)
+ def test_ariel_subyear_seniority_is_not_rounded_up_to_month(self):
+  from app.core import payroll_settlement_validation as validation
+  from types import SimpleNamespace
+  self.profile.contract_start=self.profile.employee.hire_date=date(2026,9,8)
+  self.profile.monthly_salary=Decimal(10000)
+  preview=payroll._benefit_preview(self.profile,self.profile.employee,date(2026,12,15))
+  days=validation.seniority(SimpleNamespace(apply_seniority=True),preview)
+  self.assertEqual(days,Decimal(99)/365*30)
+  self.assertEqual(benefits.money(self.profile.monthly_salary/30*days),Decimal('2712.33'))
+  self.db.commit()
+  row=self.create(apply_seniority="on")
+  self.assertGreater(row.seniority_days,0)
+  self.assertLess(row.seniority_days,30)
+ def test_paid_seniority_fraction_is_not_restored_to_thirty_days(self):
+  from app.core import payroll_settlement_validation as validation
+  from types import SimpleNamespace
+  self.assertEqual(validation.seniority(SimpleNamespace(apply_seniority=True),{'service_days':1000,'seniority_days':Decimal(20)}),20)
+  self.assertEqual(validation.seniority(SimpleNamespace(apply_seniority=False),{'service_days':1000,'seniority_days':Decimal(20)}),0)
  def test_exact_anniversaries_and_leap_year_do_not_inflate_seniority(self):
   self.assertEqual(benefits.seniority_entitlement(date(2022,12,5),date(2026,12,4)),110)
   self.assertEqual(benefits.seniority_entitlement(date(2023,3,1),date(2024,2,29)),30)

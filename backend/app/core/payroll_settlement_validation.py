@@ -33,4 +33,5 @@ def additions(value,detail):
 
 
 def seniority(row,preview):
-    return max(Decimal(30),preview['seniority_days']) if row.apply_seniority and preview['service_days']>0 else Decimal(0)
+    # Sub-year service and unpaid fractions remain proportional; never restore paid tenure.
+    return max(Decimal(0),preview['seniority_days']) if row.apply_seniority and preview['service_days']>0 else Decimal(0)
