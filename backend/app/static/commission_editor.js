@@ -226,6 +226,7 @@
       const result = await post('/sales/comisiones/precios',data,true);
       if (version === s.version) s.dirty = false;
       s.error = '';updateRates(result.rates);
+      document.dispatchEvent(new CustomEvent('commission:prices-saved'));
     } catch(error) {s.error = error.message;}
     row.classList.toggle('table-warning',s.dirty);row.title = s.error;
   }
@@ -363,17 +364,22 @@
   if(el('commission-vendor-view').value)opened.add(el('commission-vendor-view').value);
   const viewButtons=[...document.querySelectorAll('[data-commission-view]')];
   function setView(view) {
-    const detail=view==='detail';
-    document.querySelectorAll('input[name="commission_view"]').forEach(input=>{input.value=detail?'detail':'global';});
-    el('commission-global').hidden=detail;el('commission-global').classList.toggle('d-none',detail);
+    const detail=view==='detail', prices=view==='prices';
+    el('tab-precios').hidden=!prices;el('tab-precios').classList.toggle('d-none',!prices);
+    el('commission-assignment-actions').hidden=prices;
+    document.querySelectorAll('input[name="commission_view"]').forEach(input=>{input.value=prices?'prices':detail?'detail':'global';});
+    el('commission-global').hidden=detail||prices;el('commission-global').classList.toggle('d-none',detail||prices);
     el('commission-workbench').hidden=!detail;el('commission-workbench').classList.toggle('d-none',!detail);
     for(const button of viewButtons){const active=button.dataset.commissionView===view;button.setAttribute('aria-selected',String(active));button.tabIndex=active?0:-1;button.classList.toggle('btn-primary',active);button.classList.toggle('btn-outline-secondary',!active);}
     if(detail)render();
+    document.dispatchEvent(new CustomEvent('commission:prices-view',{detail:prices}));
   }
   viewButtons.forEach(button=>{
     button.addEventListener('click',()=>setView(button.dataset.commissionView));
-    button.addEventListener('keydown',event=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const next=event.key==='Home'?viewButtons[0]:event.key==='End'?viewButtons[1]:viewButtons.find(b=>b!==button);setView(next.dataset.commissionView);next.focus();});
+    button.addEventListener('keydown',event=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const next=event.key==='Home'?viewButtons[0]:event.key==='End'?viewButtons.at(-1):viewButtons[(viewButtons.indexOf(button)+(event.key==='ArrowRight'?1:viewButtons.length-1))%viewButtons.length];setView(next.dataset.commissionView);next.focus();});
   });
   totals();
-  if(cfg.view==='detail' || cfg.originVendor || cfg.productQuery || el('commission-vendor-view').value)setView('detail');
+  document.addEventListener('commission:rates-refresh',event=>{updateRates(event.detail);reportsInvalidated=true;refreshTotals();});
+  if(cfg.view==='prices')setView('prices');
+  else if(cfg.view==='detail' || cfg.originVendor || cfg.productQuery || el('commission-vendor-view').value)setView('detail');
 })();

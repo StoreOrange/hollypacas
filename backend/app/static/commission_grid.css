@@ -131,3 +131,7 @@ th[aria-sort=ascending] .commission-sort-header::after{content:'↑';color:#2563
 .commission-module .commission-summary-wrap{width:fit-content;max-width:100%;overflow:auto}
 .commission-module .commission-summary-wrap .commission-grid{width:max-content!important;min-width:0!important;max-width:none;table-layout:auto}
 .commission-module .commission-summary-wrap .commission-grid th,.commission-module .commission-summary-wrap .commission-grid td{width:auto!important;white-space:nowrap;overflow-wrap:normal;padding:8px 12px;letter-spacing:.02em}
+#tab-precios .commission-grid{min-width:760px;table-layout:auto}
+#tab-precios [data-price-cost],#tab-precios [data-price-sale]{white-space:nowrap;color:#475569;font-variant-numeric:tabular-nums}
+#tab-precios [data-product-row][hidden]{display:none!important}
+#tab-precios input[name^="comision_"]{max-width:160px;margin-left:auto;border-bottom:2px solid #b83a46}

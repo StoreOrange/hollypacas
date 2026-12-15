@@ -16467,6 +16467,31 @@ def _commission_day_status(
     }
 
 
+def _commission_product_prices(db, products):
+    rate = Decimal(str(db.query(ExchangeRate.rate).filter(ExchangeRate.effective_date <= local_today()).order_by(ExchangeRate.effective_date.desc()).limit(1).scalar() or 0))
+    ids = [p.id for p in products]
+    commissions = {r.producto_id: r for r in db.query(ProductoComision).filter(ProductoComision.producto_id.in_(ids)).all()} if ids else {}
+    rows = [dict(id=p.id, codigo=p.cod_producto, descripcion=p.descripcion,
+                 costo_usd=float((Decimal(str(p.costo_producto or 0))/rate).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)) if rate > 0 else None,
+                 precio_venta_usd=float(p.precio_venta1_usd or 0),
+                 comision=float(getattr(commissions.get(p.id), 'comision_usd', 0) or 0),
+                 comision_promocion=float(commissions[p.id].comision_promocion_usd) if commissions.get(p.id) and commissions[p.id].comision_promocion_usd is not None else None)
+            for p in products]
+    return rows, float(rate)
+
+
+@router.get("/sales/comisiones/precios/estado")
+def sales_commission_price_state(request: Request, ids: str = "", db: Session = Depends(get_db), user: User = Depends(_require_user_web)):
+    _enforce_permission(request, user, "access.sales.comisiones")
+    try:
+        selected = {int(value) for value in ids.split(',') if value}
+        if not selected or len(selected) > 100 or any(value <= 0 for value in selected):raise ValueError
+    except ValueError:raise HTTPException(400, 'Selecciona entre 1 y 100 productos válidos')
+    products = db.query(Producto).filter(Producto.activo.is_(True), Producto.id.in_(selected)).all()
+    rows, rate = _commission_product_prices(db, products)
+    return JSONResponse({'ok': True, 'rows': rows, 'rate': rate}, headers={'Cache-Control': 'no-store'})
+
+
 @router.get("/sales/comisiones")
 def sales_comisiones(
     request: Request,
@@ -16507,25 +16532,7 @@ def sales_comisiones(
         .order_by(Producto.descripcion)
         .all()
     )
-    product_ids = [p.id for p in productos]
-    commission_map = {
-        row.producto_id: row
-        for row in db.query(ProductoComision)
-        .filter(ProductoComision.producto_id.in_(product_ids))
-        .all()
-    } if product_ids else {}
-    product_rows = [
-        {
-            "id": producto.id,
-            "codigo": producto.cod_producto,
-            "descripcion": producto.descripcion,
-            "costo_producto": float(producto.costo_producto or 0),
-            "precio_venta_usd": float(producto.precio_venta1_usd or 0),
-            "comision": float(getattr(commission_map.get(producto.id), "comision_usd", 0) or 0),
-            "comision_promocion": getattr(commission_map.get(producto.id), "comision_promocion_usd", None),
-        }
-        for producto in productos
-    ]
+    product_rows, commission_exchange_rate = _commission_product_prices(db, productos)
 
     for day_value in _commission_dates_in_range(start_date, end_date):
         _ensure_commission_temp_snapshot(db, day_value, branch_id)
@@ -16575,6 +16582,7 @@ def sales_comisiones(
             "branches": branches,
             "vendedores": vendedores,
             "product_rows": product_rows,
+            "commission_exchange_rate": commission_exchange_rate,
             "promotion_commissions_enabled": _is_pacasholl_company(),
             "pending_promotion_commissions": any(r["comision_pendiente"] for r in assignment_rows),
             "report_pending_commissions": any(r["comision_pendiente"] for r in reports_data["detail_rows"]),

@@ -363,9 +363,6 @@
 
       <div class="odoo-card mb-3">
         <div class="d-flex flex-wrap gap-2">
-          <button class="btn btn-sm {% if active_tab == 'precios' %}btn-primary{% else %}btn-outline-secondary{% endif %}" type="button" data-tab-target="precios">
-            Precios de comision
-          </button>
           <button class="btn btn-sm {% if active_tab == 'asignacion' %}btn-primary{% else %}btn-outline-secondary{% endif %}" type="button" data-tab-target="asignacion">
             Asignacion de ventas
           </button>
@@ -374,80 +371,6 @@
           </button>
         </div>
       </div>
-
-      <section id="tab-precios" class="{% if active_tab != 'precios' %}d-none{% endif %}">
-        <form class="odoo-card" method="post" action="/sales/comisiones/precios">
-          <input type="hidden" name="fecha" value="{{ fecha }}">
-          <input type="hidden" name="start_date" value="{{ start_date }}">
-          <input type="hidden" name="end_date" value="{{ end_date }}">
-          <input type="hidden" name="branch_id" value="{{ selected_branch }}">
-          <input type="hidden" name="vendedor_facturacion_id" value="{{ selected_vendedor_facturacion }}">
-          <input type="hidden" name="vendedor_asignado_id" value="{{ selected_vendedor_asignado }}">
-          <input type="hidden" name="producto_asig_q" value="{{ producto_asig_q }}">
-          <div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-3">
-            <div>
-              <div class="odoo-section-title mb-1">Registro de precios de comision por producto</div>
-              <div id="commission-prices-status" class="small" role="status" aria-live="polite">Guardado automatico al editar</div>
-              <div class="text-sm text-slate">Edita el importe; se valida y guarda automaticamente.{% if promotion_commissions_enabled %} La comision por promocion se paga por cada unidad vendida con «2 por precio especial». Dejala vacia si aun no esta configurada; 0.00 significa sin comision.{% endif %}</div>
-            </div>
-            <div class="d-flex gap-2 align-items-center">
-              <input id="product-live-filter" class="form-control form-control-sm" type="text" placeholder="Buscar codigo o descripcion">
-              <button class="btn btn-primary btn-sm" type="submit">
-                <i class="bi bi-save2"></i>
-                Reintentar guardado
-              </button>
-            </div>
-          </div>
-
-          <div class="table-responsive commission-grid-wrap">
-            <table class="table table-sm table-hover odoo-table text-sm align-middle commission-grid">
-              <thead class="odoo-table-head text-xs uppercase tracking-[0.15em]">
-                <tr>
-                  <th>Codigo</th>
-                  <th>Descripcion</th>
-                  <th class="text-end">Costo producto</th>
-                  <th class="text-end">Precio venta USD</th>
-                  <th class="text-end">Comision normal USD</th>
-                  {% if promotion_commissions_enabled %}<th class="text-end">Comision por promocion USD</th>{% endif %}
-                </tr>
-              </thead>
-              <tbody id="commission-products-body">
-                {% for row in product_rows %}
-                <tr data-product-row data-search="{{ (row.codigo ~ ' ' ~ row.descripcion)|lower }}">
-                  <td class="fw-semibold">{{ row.codigo }}</td>
-                  <td>{{ row.descripcion }}</td>
-                  <td class="text-end">C${{ "{:,.2f}".format(row.costo_producto or 0) }}</td>
-                  <td class="text-end">${{ "{:,.2f}".format(row.precio_venta_usd or 0) }}</td>
-                  <td class="text-end" style="min-width: 140px;">
-                    <input
-                      class="form-control form-control-sm text-end"
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      name="comision_{{ row.id }}"
-                      value="{{ "%.2f"|format(row.comision or 0) }}"
-                    >
-                  </td>
-                  {% if promotion_commissions_enabled %}
-                  <td class="text-end" style="min-width: 170px;">
-                    <input class="form-control form-control-sm text-end" type="number" step="0.01" min="0"
-                      name="comision_promocion_{{ row.id }}" placeholder="Sin configurar"
-                      aria-label="Comision por promocion de {{ row.codigo }}"
-                      value="{{ '%.2f'|format(row.comision_promocion) if row.comision_promocion is not none else '' }}">
-                  </td>
-                  {% endif %}
-                </tr>
-                {% endfor %}
-                {% if product_rows|length == 0 %}
-                <tr>
-                  <td colspan="{{ 6 if promotion_commissions_enabled else 5 }}" class="text-center text-slate py-3">Sin productos.</td>
-                </tr>
-                {% endif %}
-              </tbody>
-            </table>
-          </div>
-        </form>
-      </section>
 
       <section id="tab-asignacion" class="{% if active_tab != 'asignacion' %}d-none{% endif %}">
         <div class="odoo-card mb-3">
@@ -531,6 +454,7 @@
           <div class="commission-view-tabs d-flex flex-wrap align-items-center gap-2 mb-3" role="tablist" aria-label="Vista de comisiones">
             <button type="button" id="commission-global-tab" role="tab" aria-controls="commission-global" aria-selected="true" class="btn btn-primary btn-sm" data-commission-view="global"><i class="bi bi-bar-chart-fill me-1"></i>Global</button>
             <button type="button" id="commission-detail-tab" role="tab" aria-controls="commission-workbench" aria-selected="false" tabindex="-1" class="btn btn-outline-secondary btn-sm" data-commission-view="detail"><i class="bi bi-list-check me-1"></i>Detalle</button>
+            <button type="button" id="commission-prices-tab" role="tab" aria-controls="tab-precios" aria-selected="false" tabindex="-1" class="btn btn-outline-secondary btn-sm" data-commission-view="prices"><i class="bi bi-cash-coin me-1"></i>Precios de comisiones</button>
             <span id="commission-global-save-status" class="small text-success ms-auto" role="status" aria-live="polite">Todo guardado</span>
           </div>
           <section id="commission-global" role="tabpanel" aria-labelledby="commission-global-tab">
@@ -762,6 +686,7 @@
           <div id="commission-filter-empty" hidden>No hay filas que coincidan con los filtros de la tabla.</div>
           <div class="commission-grid-footer"><span id="commission-grid-count" role="status"></span><span>Arrastra el borde de una columna para ajustar su ancho · Ctrl + ↑ / ↓ cambia de fila</span></div>
           </section>
+          <div id="commission-assignment-actions">
           <details class="mt-3 p-3 rounded-xl border border-slate-200 bg-white"><summary>Resumen de ventas por fecha</summary>
             <div class="d-flex justify-content-between align-items-center mb-2">
               <div class="odoo-section-title mb-0">Resumen de ventas del periodo validado</div>
@@ -853,7 +778,91 @@
               </button>
 
             </div></section>
+          </div>
         </form>
+      <section id="tab-precios" class="d-none" hidden role="tabpanel" aria-labelledby="commission-prices-tab">
+        <form class="odoo-card" method="post" action="/sales/comisiones/precios">
+          <input type="hidden" name="fecha" value="{{ fecha }}">
+          <input type="hidden" name="start_date" value="{{ start_date }}">
+          <input type="hidden" name="end_date" value="{{ end_date }}">
+          <input type="hidden" name="branch_id" value="{{ selected_branch }}">
+          <input type="hidden" name="vendedor_facturacion_id" value="{{ selected_vendedor_facturacion }}">
+          <input type="hidden" name="vendedor_asignado_id" value="{{ selected_vendedor_asignado }}">
+          <input type="hidden" name="producto_asig_q" value="{{ producto_asig_q }}">
+          <div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-3">
+            <div>
+              <div class="odoo-section-title mb-1">Comisiones por producto</div>
+              <div class="small text-muted">Costo y venta en USD, solo consulta. Tasa: C$ <span id="commission-product-rate">{{ commission_exchange_rate }}</span> por US$1.</div>
+              <div id="commission-prices-status" class="small" role="status" aria-live="polite">Guardado automatico al editar</div>
+              <div class="text-sm text-slate">Guardado automático.{% if promotion_commissions_enabled %} Promoción vacía: sin configurar. 0.00: sin comisión.{% endif %}</div>
+            </div>
+            <div class="d-flex gap-2 align-items-center">
+              <input id="product-live-filter" class="form-control form-control-sm" type="text" placeholder="Buscar codigo o descripcion">
+              <button class="btn btn-primary btn-sm" type="submit">
+                <i class="bi bi-save2"></i>
+                Reintentar guardado
+              </button>
+            </div>
+          </div>
+
+          <div class="table-responsive commission-grid-wrap">
+            <table class="table table-sm table-hover odoo-table text-sm align-middle commission-grid">
+              <thead class="odoo-table-head text-xs uppercase tracking-[0.15em]">
+                <tr>
+                  <th>Codigo</th>
+                  <th>Descripcion</th>
+                  <th class="text-end">Costo USD</th>
+                  <th class="text-end">Precio venta USD</th>
+                  <th class="text-end">Comision normal USD</th>
+                  {% if promotion_commissions_enabled %}<th class="text-end">Comision por promocion USD</th>{% endif %}
+                </tr>
+              </thead>
+              <tbody id="commission-products-body">
+                {% for row in product_rows %}
+                <tr data-product-row data-product-id="{{ row.id }}" data-search="{{ (row.codigo ~ ' ' ~ row.descripcion)|lower }}">
+                  <td class="fw-semibold">{{ row.codigo }}</td>
+                  <td>{{ row.descripcion }}</td>
+                  <td class="text-end" data-price-cost>{{ ('$' ~ "{:,.2f}".format(row.costo_usd)) if row.costo_usd is not none else 'Sin tasa' }}</td>
+                  <td class="text-end" data-price-sale>${{ "{:,.2f}".format(row.precio_venta_usd or 0) }}</td>
+                  <td class="text-end" style="min-width: 140px;">
+                    <input
+                      class="form-control form-control-sm text-end"
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      name="comision_{{ row.id }}"
+                      aria-label="Comisión normal de {{ row.codigo }}"
+                      value="{{ "%.2f"|format(row.comision or 0) }}"
+                    >
+                  </td>
+                  {% if promotion_commissions_enabled %}
+                  <td class="text-end" style="min-width: 170px;">
+                    <input class="form-control form-control-sm text-end" type="number" step="0.01" min="0"
+                      name="comision_promocion_{{ row.id }}" placeholder="Sin configurar"
+                      aria-label="Comision por promocion de {{ row.codigo }}"
+                      value="{{ '%.2f'|format(row.comision_promocion) if row.comision_promocion is not none else '' }}">
+                  </td>
+                  {% endif %}
+                </tr>
+                {% endfor %}
+                {% if product_rows|length == 0 %}
+                <tr>
+                  <td colspan="{{ 6 if promotion_commissions_enabled else 5 }}" class="text-center text-slate py-3">Sin productos.</td>
+                </tr>
+                {% endif %}
+              </tbody>
+            </table>
+          </div>
+          <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+            <span id="commission-product-count" class="small text-muted" role="status"></span>
+            <select id="commission-product-size" class="form-select form-select-sm w-auto" aria-label="Productos por página"><option>25</option><option selected>50</option><option>100</option></select>
+            <button type="button" id="commission-product-prev" class="btn btn-outline-secondary btn-sm">Anterior</button>
+            <button type="button" id="commission-product-next" class="btn btn-outline-secondary btn-sm">Siguiente</button>
+            <span id="commission-product-live" class="small text-muted" role="status">Actualización automática al abrir esta pestaña</span>
+          </div>
+        </form>
+      </section>
+
       </section>
 
       {% include "partials/commission_reports.html" %}
@@ -864,15 +873,14 @@
 <script>
   (() => {
     const tabs = document.querySelectorAll("[data-tab-target]");
-    const tabPrecios = document.getElementById("tab-precios");
     const tabAsignacion = document.getElementById("tab-asignacion");
 
 
     const setTab = (name) => {
-      const isPrecios = name === "precios";
+      name = name === "precios" ? "asignacion" : name;
       const isAsignacion = name === "asignacion";
       const isReportes = name === "reportes";
-      if (tabPrecios) tabPrecios.classList.toggle("d-none", !isPrecios);
+
       if (tabAsignacion) tabAsignacion.classList.toggle("d-none", !isAsignacion);
       document.getElementById("tab-reportes")?.classList.toggle("d-none", !isReportes);
       tabs.forEach((btn) => {
@@ -887,22 +895,12 @@
     });
     setTab("{{ active_tab }}");
 
-    const productFilter = document.getElementById("product-live-filter");
-    const productRows = document.querySelectorAll("tr[data-product-row]");
-    if (productFilter) {
-      productFilter.addEventListener("input", () => {
-        const term = (productFilter.value || "").toLowerCase().trim();
-        productRows.forEach((row) => {
-          const haystack = (row.getAttribute("data-search") || "").toLowerCase();
-          row.style.display = !term || haystack.includes(term) ? "" : "none";
-        });
-      });
-    }
 
   })();
 </script>
-<script id="commission-editor-config" type="application/json">{{ {"vendors": commission_vendors, "start": start_date, "end": end_date, "branch": selected_branch, "originVendor": selected_vendedor_facturacion, "productQuery": producto_asig_q, "reportLoaded": active_tab == "reportes", "view": request.query_params.get("commission_view", "global")}|tojson }}</script>
-<link rel="stylesheet" href="/static/commission_grid.css?v=20261215-1">
-<script src="/static/commission_editor.js?v=20261215-1"></script>
+<script id="commission-editor-config" type="application/json">{{ {"vendors": commission_vendors, "start": start_date, "end": end_date, "branch": selected_branch, "originVendor": selected_vendedor_facturacion, "productQuery": producto_asig_q, "reportLoaded": active_tab == "reportes", "view": "prices" if active_tab == "precios" else request.query_params.get("commission_view", "global")}|tojson }}</script>
+<link rel="stylesheet" href="/static/commission_grid.css?v=20261215-2">
+<script src="/static/commission_editor.js?v=20261215-2"></script>
 <script src="/static/commission_grid.js?v=4"></script>
+<script src="/static/commission_prices.js?v=20261215-1"></script>
 {% endblock %}
