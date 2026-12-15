@@ -453,6 +453,7 @@
         <div class="odoo-card mb-3">
           <form class="top-filters grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-12 gap-2 items-end" method="get" action="/sales/comisiones">
             <input type="hidden" name="tab" value="asignacion">
+          <input type="hidden" name="commission_view" value="{{ request.query_params.get('commission_view', 'global') }}">
             <div class="xl:col-span-2 min-w-0">
               <label class="form-label text-xs uppercase tracking-[0.2em] text-slate">Desde</label>
               <input name="start_date" type="date" class="form-control form-control-sm" value="{{ start_date }}">
@@ -527,6 +528,12 @@
 
           </div>
 
+          <div class="commission-view-tabs d-flex flex-wrap align-items-center gap-2 mb-3" role="tablist" aria-label="Vista de comisiones">
+            <button type="button" id="commission-global-tab" role="tab" aria-controls="commission-global" aria-selected="true" class="btn btn-primary btn-sm" data-commission-view="global"><i class="bi bi-bar-chart-fill me-1"></i>Global</button>
+            <button type="button" id="commission-detail-tab" role="tab" aria-controls="commission-workbench" aria-selected="false" tabindex="-1" class="btn btn-outline-secondary btn-sm" data-commission-view="detail"><i class="bi bi-list-check me-1"></i>Detalle</button>
+            <span id="commission-global-save-status" class="small text-success ms-auto" role="status" aria-live="polite">Todo guardado</span>
+          </div>
+          <section id="commission-global" role="tabpanel" aria-labelledby="commission-global-tab">
           <div class="commission-kpis my-3">
             <div class="p-3 rounded-xl border border-slate-200 bg-white">
               <div class="text-xs uppercase tracking-[0.2em] text-slate">Total bultos vendidos</div>
@@ -573,7 +580,8 @@
             </div>
           </div>
 
-          <section id="commission-workbench" aria-label="Detalle de comisiones">
+          </section>
+          <section id="commission-workbench" class="d-none" hidden role="tabpanel" aria-labelledby="commission-detail-tab" aria-label="Detalle de comisiones">
           <div class="alert alert-light border d-flex flex-wrap align-items-center gap-2 my-3">
                           <button id="assignment-retry" class="btn btn-primary btn-sm" type="button">
                 <i class="bi bi-save2"></i>
@@ -893,8 +901,8 @@
 
   })();
 </script>
-<script id="commission-editor-config" type="application/json">{{ {"vendors": commission_vendors, "start": start_date, "end": end_date, "branch": selected_branch, "originVendor": selected_vendedor_facturacion, "productQuery": producto_asig_q}|tojson }}</script>
-<link rel="stylesheet" href="/static/commission_grid.css?v=4">
-<script src="/static/commission_editor.js?v=3"></script>
+<script id="commission-editor-config" type="application/json">{{ {"vendors": commission_vendors, "start": start_date, "end": end_date, "branch": selected_branch, "originVendor": selected_vendedor_facturacion, "productQuery": producto_asig_q, "reportLoaded": active_tab == "reportes", "view": request.query_params.get("commission_view", "global")}|tojson }}</script>
+<link rel="stylesheet" href="/static/commission_grid.css?v=20261215-1">
+<script src="/static/commission_editor.js?v=20261215-1"></script>
 <script src="/static/commission_grid.js?v=4"></script>
 {% endblock %}

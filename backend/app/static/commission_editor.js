@@ -5,8 +5,13 @@
   if (!body || !form) return;
   const cfg = JSON.parse(document.getElementById('commission-editor-config').textContent);
   const el = id => document.getElementById(id);
-  const rows = () => [...body.querySelectorAll('[data-assignment-row]')];
-  const itemRows = id => rows().filter(r => r.dataset.ventaItemId === String(id));
+  let rowCache, itemIndex;
+  const invalidateRows = () => {rowCache = null; itemIndex = null;};
+  const rows = () => rowCache ||= [...body.querySelectorAll('[data-assignment-row]')];
+  const itemRows = id => {
+    if (!itemIndex) {itemIndex = new Map();for (const row of rows()) {const key=row.dataset.ventaItemId;if(!itemIndex.has(key))itemIndex.set(key,[]);itemIndex.get(key).push(row);}}
+    return itemIndex.get(String(id)) || [];
+  };
   const vendor = r => r.querySelector('.assignment-vendedor').value;
   const quantity = r => r.querySelector('.assignment-qty');
   const name = id => cfg.vendors.find(v => String(v.id) === String(id))?.name || 'Sin vendedor';
@@ -16,11 +21,13 @@
   const states = new Map();
   const priceStates = new Map();
   let sequence = 0, timer, processing = false, page = 1, direction = 1;
+  let saveEpoch = 0, reportsInvalidated = !cfg.reportLoaded, reportsLoadedAt = cfg.reportLoaded ? Date.now() : 0;
   const storageKey = `commission-view:${cfg.start}:${cfg.end}:${cfg.branch}`;
   let opened = new Set();
   try { opened = new Set(JSON.parse(sessionStorage.getItem(storageKey) || '[]')); } catch (_) {}
   const remember = () => { try {sessionStorage.setItem(storageKey, JSON.stringify([...opened]));} catch (_) {} };
   const initRow = row => {
+    invalidateRows();
     row.dataset.clientId ||= `r${row.dataset.tempId || 0}-${++sequence}`;
     const id = row.dataset.ventaItemId;
     if (!states.has(id)) states.set(id, {revision:row.dataset.revision, version:0, dirty:false, error:'', conflict:false});
@@ -32,6 +39,8 @@
     const dirty = all.filter(s => s.dirty).length;
     const errors = all.filter(s => s.error).length;
     const text = processing ? 'Guardando…' : errors ? `${errors} cambio(s) sin guardar: revisa el aviso` : dirty ? 'Cambios pendientes de guardar' : 'Todo guardado';
+    el('commission-global-save-status').textContent = text;
+    el('commission-global-save-status').className = 'small ms-auto ' + (errors ? 'text-danger' : dirty || processing ? 'text-warning' : 'text-success');
     el('commission-save-status').textContent = text;
     el('commission-save-status').className = errors ? 'text-danger' : dirty || processing ? 'text-warning' : 'text-success';
     el('commission-prices-status').textContent = [...priceStates.values()].find(s => s.error)?.error || text;
@@ -101,6 +110,8 @@
     }
     status();
   };
+  let totalsFrame;
+  const refreshTotals = () => {if(!totalsFrame)totalsFrame=requestAnimationFrame(()=>{totalsFrame=0;totals();});};
   const preserve = (action, anchor = document.activeElement?.closest('[data-assignment-row]')) => {
     const active = document.activeElement;
     const wrap = body.closest('.commission-grid-wrap');
@@ -163,7 +174,7 @@
     const id = row.dataset.ventaItemId, s = states.get(id);
     s.version++;s.dirty = true;
     if (!s.conflict) s.error = balance(id);
-    totals();schedule();
+    status();refreshTotals();schedule();
   };
   async function post(url, data, isForm = false) {
     const controller = new AbortController(), timeout = setTimeout(() => controller.abort(),20000);
@@ -174,6 +185,7 @@
         const error = new Error(payload?.message || 'No se pudo confirmar el guardado. Reintenta; si la sesión venció, inicia sesión en otra pestaña.');
         error.conflict = response.status === 409;throw error;
       }
+      saveEpoch++; reportsInvalidated = true;
       return payload;
     } finally {clearTimeout(timeout);}
   }
@@ -250,7 +262,7 @@
     }
     if (event.target.closest('.assignment-remove')) {
       if (row.dataset.isPrimary === '1') return;
-      const group = itemRows(row.dataset.ventaItemId);row.remove();touch(group.find(r => r !== row));render();
+      const group = itemRows(row.dataset.ventaItemId);row.remove();invalidateRows();touch(group.find(r => r !== row));render();
     }
   });
   body.addEventListener('keydown',event => {
@@ -261,11 +273,12 @@
   el('commission-vendor-view').addEventListener('change',()=>{const v=el('commission-vendor-view').value;if(v)opened.add(v);page=1;render();});
   el('assign-vendor-summary-body').addEventListener('click',event=>{
     const button=event.target.closest('[data-show-vendor]');if(!button)return;
-    el('commission-vendor-view').value=button.dataset.showVendor;opened.add(button.dataset.showVendor);page=1;render();
+    el('commission-vendor-view').value=button.dataset.showVendor;opened.add(button.dataset.showVendor);page=1;setView('detail');
   });
   el('commission-expand-all').addEventListener('click',()=>{rows().forEach(r=>opened.add(vendor(r)));render();});
   el('commission-collapse-all').addEventListener('click',()=>{opened.clear();render();});
-  for (const id of ['assignment-grid-search','assignment-grid-sort','assignment-grid-size']) el(id).addEventListener(id.endsWith('search')?'input':'change',()=>{page=1;render();});
+  let searchTimer;
+  for (const id of ['assignment-grid-search','assignment-grid-sort','assignment-grid-size']) el(id).addEventListener(id.endsWith('search')?'input':'change',()=>{page=1;clearTimeout(searchTimer);if(id.endsWith('search'))searchTimer=setTimeout(render,180);else render();});
   document.addEventListener('commission:grid-refresh',()=>{page=1;render();});
   el('assignment-grid-dir').addEventListener('click',()=>{direction*=-1;el('assignment-grid-dir').dataset.dir=direction===1?'asc':'desc';el('assignment-grid-dir').textContent=direction===1?'Ascendente':'Descendente';render();});
   el('assignment-grid-prev').addEventListener('click',()=>{page--;render();});
@@ -302,13 +315,19 @@
           r.querySelector('.assignment-commission-unit').textContent=data.comision_unit_usd==null?'Sin configurar':money(Math.round(Number(data.comision_unit_usd)*100));
           body.append(r);
         });
+        invalidateRows();
         states.set(id,{revision:data.revision,version:0,dirty:false,error:'',conflict:false});render();
       });
     }catch(error){states.get(id).error=error.message;status();}
   });
-  let reportRequest = 0;
+  let reportRequest = 0, reportController;
   async function refreshReports(reportForm) {
-    const serial = ++reportRequest;
+    if (!reportForm && !reportsInvalidated && Date.now()-reportsLoadedAt < 30000) return;
+    reportsInvalidated = true;
+    reportController?.abort();
+    const controller = new AbortController();reportController = controller;
+    const timeout = setTimeout(()=>controller.abort(),20000);
+    const epoch = saveEpoch, serial = ++reportRequest;
     const current = el('tab-reportes');
     const query = reportForm ? new URLSearchParams(new FormData(reportForm)) : new URLSearchParams(window.location.search);
     if (!reportForm) {
@@ -319,14 +338,16 @@
     if (!notice) {notice = document.createElement('div');notice.dataset.reportStatus='1';notice.className='alert alert-light';current.prepend(notice);}
     notice.textContent='Actualizando reportes guardados…';
     try {
-      const response=await fetch('/sales/comisiones/reportes/vista?'+query.toString(),{headers:{'X-Requested-With':'fetch'}});
+      const response=await fetch('/sales/comisiones/reportes/vista?'+query.toString(),{headers:{'X-Requested-With':'fetch'},signal:controller.signal});
       const html=await response.text();
       const next=new DOMParser().parseFromString(html,'text/html').getElementById('tab-reportes');
       if (!response.ok || !next)throw new Error('No se pudo actualizar el reporte. Reintenta seleccionando Reportes comisiones.');
       if(serial!==reportRequest)return;
       next.classList.toggle('d-none',current.classList.contains('d-none'));
       preserve(()=>current.replaceWith(next),null);
-    }catch(error){notice.textContent=error.message;notice.className='alert alert-warning';}
+      reportsInvalidated = epoch !== saveEpoch;reportsLoadedAt = Date.now();
+    }catch(error){if(serial!==reportRequest)return;notice.textContent=error.name==='AbortError'?'La consulta tardó demasiado. Vuelve a abrir Reportes para reintentar.':error.message;notice.className='alert alert-warning';}
+    finally{clearTimeout(timeout);}
   }
   document.addEventListener('click',event=>{
     if(event.target.closest('[data-tab-target="reportes"]')) {
@@ -340,5 +361,19 @@
   });
   el('assignment-grid-search').value = cfg.productQuery || '';
   if(el('commission-vendor-view').value)opened.add(el('commission-vendor-view').value);
-  render();
+  const viewButtons=[...document.querySelectorAll('[data-commission-view]')];
+  function setView(view) {
+    const detail=view==='detail';
+    document.querySelectorAll('input[name="commission_view"]').forEach(input=>{input.value=detail?'detail':'global';});
+    el('commission-global').hidden=detail;el('commission-global').classList.toggle('d-none',detail);
+    el('commission-workbench').hidden=!detail;el('commission-workbench').classList.toggle('d-none',!detail);
+    for(const button of viewButtons){const active=button.dataset.commissionView===view;button.setAttribute('aria-selected',String(active));button.tabIndex=active?0:-1;button.classList.toggle('btn-primary',active);button.classList.toggle('btn-outline-secondary',!active);}
+    if(detail)render();
+  }
+  viewButtons.forEach(button=>{
+    button.addEventListener('click',()=>setView(button.dataset.commissionView));
+    button.addEventListener('keydown',event=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const next=event.key==='Home'?viewButtons[0]:event.key==='End'?viewButtons[1]:viewButtons.find(b=>b!==button);setView(next.dataset.commissionView);next.focus();});
+  });
+  totals();
+  if(cfg.view==='detail' || cfg.originVendor || cfg.productQuery || el('commission-vendor-view').value)setView('detail');
 })();

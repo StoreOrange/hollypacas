@@ -127,3 +127,7 @@ th[aria-sort=ascending] .commission-sort-header::after{content:'↑';color:#2563
 
 }
 .commission-module .top-filters .form-label{white-space:normal;overflow-wrap:anywhere;letter-spacing:.03em;font-size:11px}
+/* Vendor summary follows its contents, never the full viewport width. */
+.commission-module .commission-summary-wrap{width:fit-content;max-width:100%;overflow:auto}
+.commission-module .commission-summary-wrap .commission-grid{width:max-content!important;min-width:0!important;max-width:none;table-layout:auto}
+.commission-module .commission-summary-wrap .commission-grid th,.commission-module .commission-summary-wrap .commission-grid td{width:auto!important;white-space:nowrap;overflow-wrap:normal;padding:8px 12px;letter-spacing:.02em}

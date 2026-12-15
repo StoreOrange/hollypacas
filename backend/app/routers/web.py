@@ -16507,18 +16507,6 @@ def sales_comisiones(
         .order_by(Producto.descripcion)
         .all()
     )
-    _normalize_commission_temp_rows(
-        db,
-        start_date=start_date,
-        end_date=end_date,
-        branch_id=branch_id,
-    )
-    _normalize_commission_temp_rows(
-        db,
-        start_date=rep_start_date,
-        end_date=rep_end_date,
-        branch_id=rep_branch_id,
-    )
     product_ids = [p.id for p in productos]
     commission_map = {
         row.producto_id: row
@@ -16569,15 +16557,13 @@ def sales_comisiones(
             "final_count": 0,
             "temp_count": total_rows,
         }
-    for day_value in _commission_dates_in_range(rep_start_date, rep_end_date):
-        _ensure_commission_temp_snapshot(db, day_value, rep_branch_id)
-    reports_data = _build_commission_reports_data(
-        db,
-        rep_start_date,
-        rep_end_date,
-        rep_branch_id,
-        rep_vendedor_id,
-    )
+    # Reports are loaded on demand; opening assignment must not build a second grid.
+    reports_data = dict(detail_rows=[], summary_rows=[], pivot_vendors=[], pivot_rows=[],
+                        pivot_vendor_totals={}, total_bultos=0, total_ventas_usd=0, total_comision_usd=0)
+    if active_tab == "reportes":
+        for day_value in _commission_dates_in_range(rep_start_date, rep_end_date):
+            _ensure_commission_temp_snapshot(db, day_value, rep_branch_id)
+        reports_data = _build_commission_reports_data(db, rep_start_date, rep_end_date, rep_branch_id, rep_vendedor_id)
     success = request.query_params.get("success")
     error = request.query_params.get("error")
 
