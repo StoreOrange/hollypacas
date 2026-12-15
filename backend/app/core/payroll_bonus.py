@@ -24,9 +24,8 @@ def cycle(year):
 
 def commercial_days(start,end):
     """Inclusive 30/360; end-of-month dates normalize to day 30, annual cap 360."""
-    if end<start:return 0
-    def day(d):return 30 if d.day==monthrange(d.year,d.month)[1] else min(d.day,30)
-    return max(0,min(360,(end.year-start.year)*360+(end.month-start.month)*30+day(end)-day(start)+1))
+    from .payroll_calendar import commercial_days as elapsed
+    return min(360, elapsed(start, end))
 
 
 def salary_history(db,profile,year):

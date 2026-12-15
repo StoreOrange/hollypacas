@@ -164,8 +164,10 @@ def _benefit_preview(profile: PayrollEmployeeProfile, employee: HREmployee, as_o
     start = profile.contract_start or employee.hire_date
     salary = _money(profile.monthly_salary)
     if not start or as_of < start:
-        return {"start": start, "service_days": 0, "vacation_days": Decimal("0"), "vacation_amount": Decimal("0"), "bonus_days": Decimal("0"), "bonus_amount": Decimal("0"), "seniority_days": Decimal("0"), "seniority_amount": Decimal("0")}
+        return {"start": start, "commercial_service_days": 0, "service_days": 0, "vacation_days": Decimal("0"), "vacation_amount": Decimal("0"), "bonus_days": Decimal("0"), "bonus_amount": Decimal("0"), "seniority_days": Decimal("0"), "seniority_amount": Decimal("0")}
     service_days = (as_of - start).days + 1
+    from ..core.payroll_calendar import commercial_days
+    commercial_service_days = commercial_days(start, as_of)
     vacation_start = max(start, (profile.vacation_paid_through + timedelta(days=1)) if profile.vacation_paid_through else start)
     vacation_elapsed = max(0, (as_of - vacation_start).days + 1)
     from ..core.payroll_benefits import month_days
@@ -177,7 +179,7 @@ def _benefit_preview(profile: PayrollEmployeeProfile, employee: HREmployee, as_o
     seniority_days = seniority_entitlement(start,as_of)
     if profile.seniority_paid_through:
         seniority_days = max(Decimal(0),seniority_days-seniority_entitlement(start,profile.seniority_paid_through))
-    return {"start": start, "service_days": service_days, "vacation_days": vacation_days, "vacation_amount": _money(salary / 30 * vacation_days), "bonus_days": bonus_days, "bonus_amount": _money(salary / 30 * bonus_days), "seniority_days": seniority_days, "seniority_amount": _money(salary / 30 * seniority_days)}
+    return {"start": start, "commercial_service_days": commercial_service_days, "service_days": service_days, "vacation_days": vacation_days, "vacation_amount": _money(salary / 30 * vacation_days), "bonus_days": bonus_days, "bonus_amount": _money(salary / 30 * bonus_days), "seniority_days": seniority_days, "seniority_amount": _money(salary / 30 * seniority_days)}
 
 
 @router.get("/payroll")

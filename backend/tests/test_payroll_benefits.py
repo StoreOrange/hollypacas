@@ -16,7 +16,7 @@ class BenefitCalendarTests(unittest.TestCase):
 
     def test_partial_month_and_inclusive_dates(self):
         self.assertEqual(month_days(date(2026,4,1),date(2026,4,15)),Decimal('1.25'))
-        self.assertEqual(month_days(date(2026,4,30),date(2026,5,1)),Decimal('2.5')/30+Decimal('2.5')/31)
+        self.assertEqual(month_days(date(2026,4,30),date(2026,5,1)),Decimal('2.5')*2/30)
 
     def test_no_employment(self):
         self.assertEqual(month_days(None,date(2026,1,1)),0)
@@ -67,7 +67,7 @@ class BenefitLedgerTests(unittest.TestCase):
         self.assertEqual(self.db.query(self.web.AccountingEntry).count(),count)
         self.profile.monthly_salary=60000
         b.sync_profile(self.db,self.profile,self.today,'QA')
-        self.assertEqual(snapshot.vacation_amount,initial*2)
+        self.assertEqual(snapshot.vacation_amount,money(Decimal(60000)/30*month_days(self.profile.contract_start,self.today)))
         self.assertEqual(self.db.query(self.web.AccountingEntry).count(),count+1)
 
     def test_bank_payment_idempotent_and_refund(self):
@@ -118,4 +118,4 @@ class BenefitLedgerTests(unittest.TestCase):
     def test_paid_through_history_excluded(self):
         from app.core import payroll_benefits as b
         self.profile.vacation_paid_through=date(2026,9,30)
-        self.assertEqual(b.balance(self.db,self.profile,self.today)['earned'],Decimal(14)*Decimal('2.5')/31)
+        self.assertEqual(b.balance(self.db,self.profile,self.today)['earned'],Decimal(14)*Decimal('2.5')/30)

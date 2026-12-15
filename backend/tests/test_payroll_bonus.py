@@ -72,20 +72,20 @@ class BonusTests(unittest.TestCase):
   before=benefits.sync_profile(self.db,self.p,date(2026,12,3),'QA');self.db.commit();vac=before.vacation_amount;sen=before.seniority_amount
   row=self.draft();self.pay(row);self.db.commit();entry=self.db.get(self.w.AccountingEntry,row.accounting_entry_id)
   self.assertEqual(entry.total_debe,entry.total_haber);self.assertEqual(row.total_amount,7500);self.assertEqual(row.status,'PAID');self.assertEqual(self.p.bonus_paid_through,date(2026,11,30))
-  self.assertEqual(before.bonus_amount,Decimal('241.94'));self.assertEqual(before.vacation_amount,vac);self.assertEqual(before.seniority_amount,sen)
+  self.assertEqual(before.bonus_amount,Decimal('250.00'));self.assertEqual(before.vacation_amount,vac);self.assertEqual(before.seniority_amount,sen)
   self.assertFalse(any(line.cuenta_id==self.case.accounts[1].id for line in entry.lines))
   count=self.db.query(self.w.AccountingEntry).count();self.pay(row);self.db.commit();self.assertEqual(self.db.query(self.w.AccountingEntry).count(),count)
   with patch.object(self.w,'local_today',return_value=date(2026,12,4)):benefits.sync_profile(self.db,self.p,date(2026,12,4),'QA')
-  self.db.flush();latest=self.db.query(PayrollBenefitAccrual).filter_by(as_of=date(2026,12,4)).one();self.assertEqual(latest.bonus_amount,Decimal('322.58'))
+  self.db.flush();latest=self.db.query(PayrollBenefitAccrual).filter_by(as_of=date(2026,12,4)).one();self.assertEqual(latest.bonus_amount,Decimal('333.33'))
  def test_salary_or_date_changed_invalidates_draft(self):
   row=self.draft();self.p.monthly_salary=31000;self.db.commit()
   with self.assertRaisesRegex(ValueError,'cambió'):self.pay(row)
   self.db.rollback();self.assertEqual(row.status,'DRAFT');self.assertIsNone(self.p.bonus_paid_through)
- def test_payment_adjusts_legal_day_difference_without_changing_other_benefits(self):
+ def test_payment_has_no_calendar_difference_when_both_use_commercial_days(self):
   self.p.contract_start=self.p.employee.hire_date=date(2026,7,23);self.db.commit();prior=benefits.sync_profile(self.db,self.p,date(2026,12,3),'QA');self.db.commit();vac=prior.vacation_amount
   row=self.draft();self.pay(row);self.db.commit();entry=self.db.get(self.w.AccountingEntry,row.accounting_entry_id)
-  self.assertEqual(entry.total_debe,entry.total_haber);self.assertEqual(prior.vacation_amount,vac);self.assertEqual(prior.bonus_amount,Decimal('241.94'))
-  self.assertTrue(any(line.cuenta_id==self.case.accounts[1].id for line in entry.lines))
+  self.assertEqual(entry.total_debe,entry.total_haber);self.assertEqual(prior.vacation_amount,vac);self.assertEqual(prior.bonus_amount,Decimal('250.00'))
+  self.assertFalse(any(line.cuenta_id==self.case.accounts[1].id for line in entry.lines))
  def test_modified_snapshot_amount_is_rejected_even_if_total_matches(self):
   row=self.draft();row.lines[0].amount+=100;row.total_amount+=100;self.db.commit()
   with self.assertRaisesRegex(ValueError,'cambió'):self.pay(row)

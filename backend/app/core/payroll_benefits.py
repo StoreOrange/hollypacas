@@ -1,6 +1,5 @@
 """Prestaciones: saldo laboral, provisión acumulada y salida se mantienen separados."""
 import json
-from calendar import monthrange
 from datetime import date, timedelta, datetime
 from decimal import Decimal, ROUND_HALF_UP
 from types import SimpleNamespace
@@ -18,30 +17,15 @@ def money(value):
 
 
 def month_days(start, end):
-    """2.5 por mes calendario completo; fracción proporcional a días reales del mes."""
-    total = ZERO
-    if not start or end < start:
-        return total
-    current = start
-    while current <= end:
-        last = date(current.year, current.month, monthrange(current.year, current.month)[1])
-        stop = min(last, end)
-        total += Decimal((stop-current).days+1) * Decimal('2.5') / Decimal(last.day)
-        current = stop + timedelta(days=1)
-    return total
+    """2.5 benefit days per commercial month, or 2.5/30 per commercial day."""
+    from .payroll_calendar import commercial_days
+    return Decimal(commercial_days(start, end)) * Decimal('2.5') / 30
 
 
 def service_years(start,as_of):
-    """Completed anniversaries plus actual fraction; leap years never add tenure."""
-    if not start or as_of<start:return ZERO
-    end=as_of+timedelta(days=1)
-    def anniversary(years):
-        year=start.year+years
-        return date(year,start.month,min(start.day,monthrange(year,start.month)[1]))
-    whole=end.year-start.year
-    if anniversary(whole)>end:whole-=1
-    previous,next_date=anniversary(whole),anniversary(whole+1)
-    return Decimal(whole)+Decimal((end-previous).days)/Decimal((next_date-previous).days)
+    """Inclusive commercial service / 360, shared with vacation and annual bonus."""
+    from .payroll_calendar import commercial_days
+    return Decimal(commercial_days(start, as_of)) / 360
 
 
 def seniority_entitlement(start,as_of):
