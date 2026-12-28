@@ -32,6 +32,8 @@ app.include_router(inventory.router)
 app.include_router(attendance.router)
 app.include_router(attendance.web_router)
 app.include_router(payroll.router)
+from .routers import payroll_settlement_projection
+app.include_router(payroll_settlement_projection.router)
 app.include_router(payroll_vacations.router)
 from .routers import payroll_start_date
 app.include_router(payroll_start_date.router)
