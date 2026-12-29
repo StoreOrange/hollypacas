@@ -21,3 +21,11 @@ Cada período utiliza el calendario y el motor de prestaciones existentes. Aclar
 En el tramo del 01/10 al 31/12/2026 a C$37,000, las tres prestaciones quedan completas: 90 días comerciales y 7.5 días de cada prestación, por C$9,250.00 cada una. Subtotal: C$27,750.00. Total consolidado con indemnización: C$49,000.01. El tiempo de servicio conjunto es de 300 días comerciales (10 meses). No se vuelve a descontar el pago global de aguinaldo ni se aplica al segundo tramo. El PDF muestra los dos cuadros y un único total en una hoja, y el resumen web coincide.
 
 El pago de aguinaldo registrado el 15/12/2026 se conserva sin cambios. Este ajuste de proyección no altera perfil, nómina, pagos, movimientos ni asientos. Otros trabajadores, empresas, fechas y liquidaciones operativas conservan su cálculo ordinario. Si aparecen movimientos de vacaciones, deudas o liquidaciones ya pagadas dentro del período, se exige conciliación antes de generar el ejemplar especial.
+
+## Imprimir resumen PDF
+
+El botón **Imprimir resumen PDF**, junto a «Generar informe web», envía los filtros actuales mediante GET a `/payroll/settlements/summary.pdf` y abre otra pestaña. Se conservan sucursal, empleado, fecha de corte, motivo y opción de indemnización. La fecha utiliza el control nativo para evitar que el selector global recupere una fecha anterior al perder foco.
+
+Web y PDF comparten `report_data`; no existe una segunda fórmula de liquidación. El PDF horizontal incluye fechas, salario o bases por tramo, tiempo comercial, tiempos e importes de prestaciones, deuda aplicada/total, subtotales de sucursal y total general. Las filas que requieren revisión se identifican y no se suman como importes válidos. Los encabezados se repiten en cada página. El archivo se abre inline, con `Cache-Control: no-store`, y mantiene la autenticación administrativa y el alcance de sucursal de la pantalla. No registra pagos ni liquidaciones.
+
+Validado: filtros en Firefox móvil y escritorio, apertura en otra pestaña, errores y permisos de sucursal, coincidencia de totales, paginación de 30 empleados, salida PDF legible y ausencia de movimientos contables.

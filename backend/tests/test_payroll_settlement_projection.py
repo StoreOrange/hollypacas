@@ -47,6 +47,31 @@ class ProjectionTests(unittest.TestCase):
  def test_individual_mode_has_direct_pdf_cards(self):
   result=self.client.get('/payroll/settlements/summary?mode=individual&as_of=2026-10-14')
   self.assertEqual(result.status_code,200);self.assertIn('PDF individual',result.text);self.assertNotIn('class="table-responsive projection-grid"',result.text)
+ def test_summary_pdf_button_uses_current_filters_in_a_new_tab(self):
+  result=self.client.get('/payroll/settlements/summary?as_of=2026-10-14')
+  self.assertIn('id="projection-summary-pdf"',result.text);self.assertIn('formaction="/payroll/settlements/summary.pdf"',result.text);self.assertIn('formtarget="_blank"',result.text)
+ def test_summary_pdf_is_inline_read_only_and_respects_scope(self):
+  before=[self.db.query(c).count() for c in [PayrollSettlement,PayrollSettlementDeduction,PayrollVacationMovement,web.AccountingEntry,web.ReciboCaja]]
+  response=self.client.get('/payroll/settlements/summary.pdf?as_of=2026-10-14&employee_id='+str(self.profile.employee_id))
+  self.assertEqual(response.status_code,200);self.assertTrue(response.content.startswith(b'%PDF'));self.assertIn('inline;',response.headers['content-disposition']);self.assertEqual(response.headers['cache-control'],'no-store')
+  self.assertEqual([self.db.query(c).count() for c in [PayrollSettlement,PayrollSettlementDeduction,PayrollVacationMovement,web.AccountingEntry,web.ReciboCaja]],before)
+  with patch.object(web,'_user_scoped_branch_ids',return_value={999}):
+   self.assertEqual(self.client.get('/payroll/settlements/summary.pdf?employee_id='+str(self.profile.employee_id)).status_code,403)
+  self.assertEqual(self.client.get('/payroll/settlements/summary.pdf?as_of=mal').status_code,400)
+ @unittest.skipUnless(fitz,'Validación visual PDF disponible localmente')
+ def test_summary_pdf_matches_web_total_and_contains_review_rows(self):
+  value=self.calculate();response=self.client.get('/payroll/settlements/summary.pdf?as_of=2026-10-14');pdf=fitz.open(stream=response.content,filetype='pdf');text=''.join(p.get_text() for p in pdf)
+  self.assertGreater(pdf[0].rect.width,pdf[0].rect.height)
+  for word in ['RESUMEN DE LIQUIDACIONES','BORRADOR',self.profile.employee.full_name,'14/10/2026',format(value['payable'],',.2f'),'Subtotal']:self.assertIn(word,text)
+  self.profile.monthly_salary=0;self.db.flush();response=self.client.get('/payroll/settlements/summary.pdf?as_of=2026-10-14');pdf=fitz.open(stream=response.content,filetype='pdf');text=''.join(p.get_text() for p in pdf);self.assertIn('Requiere revisión',text);self.assertIn('0 EMPLEADOS CALCULADOS',text)
+ @unittest.skipUnless(fitz,'Validación visual PDF disponible localmente')
+ def test_summary_multiple_pages_repeat_column_headers(self):
+  from types import SimpleNamespace
+  from app.core.payroll_settlement_summary_pdf import build as summary_build
+  data=route.report_data(self.db,self.case.case.user,'2026-10-14','all','','DISMISSAL_UNJUSTIFIED','1');value=data['groups'][0]['rows'][0]['value']
+  data['groups'][0]['rows']=[dict(employee=SimpleNamespace(full_name='Empleado de prueba '+str(i),employee_code='QA'+str(i)),value=value,error=None) for i in range(30)];data['total']=value['payable']*30
+  pdf=fitz.open(stream=summary_build(data,{'trade_name':'QA'},datetime(2026,12,29)),filetype='pdf');self.assertGreater(len(pdf),1)
+  for page in pdf:self.assertIn('Deuda aplicada',' '.join(page.get_text().split()))
  def test_scope_and_cutoff_validation(self):
   self.assertEqual(self.client.get('/payroll/settlements/summary?as_of=incorrecta').status_code,400)
   with patch.object(web,'_user_scoped_branch_ids',return_value={999}):
