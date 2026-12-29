@@ -11,6 +11,9 @@ from .payroll_settlement_pdf import REASONS
 
 
 def build(value,company,generated):
+    if value.get('special_case')=='oded_two_periods_2026':
+        from .payroll_settlement_dual_pdf import build as special_pdf
+        return special_pdf(value,company,generated)
     employee=value['employee'];company=company or {};output=io.BytesIO()
     name=company.get('trade_name') or company.get('legal_name') or 'PACAS HOLL'
     identifier=f"SIM-{employee.id}-{value['end'].strftime('%Y%m%d')}"

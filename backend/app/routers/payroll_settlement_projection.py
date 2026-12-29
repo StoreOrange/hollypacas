@@ -52,7 +52,7 @@ def summary(request:Request,as_of:str='',branch_id:str='',employee_id:str='',rea
             except ValueError as error:
                 rows.append(dict(employee=employee,value=None,error=str(error)));review_count+=1
         if rows:groups.append(dict(branch=branch,rows=rows))
-    return request.app.state.templates.TemplateResponse('payroll_settlement_projection.html',dict(request=request,user=user,branches=branches,employees=employees,groups=groups,cutoff=cutoff,branch_id=branch_id,employee_id=employee_id,reason=reason,seniority=seniority,reasons=REASONS,mode=mode,total=total,review_count=review_count),headers={"Cache-Control":"no-store"})
+    return request.app.state.templates.TemplateResponse('payroll_settlement_projection.html',dict(request=request,user=user,branches=branches,employees=employees,groups=groups,cutoff=cutoff,branch_id=branch_id,employee_id=employee_id,reason=reason,seniority=seniority,reasons=REASONS,mode=mode,total=total,review_count=review_count,historical_special=any(r['value'] and r['value'].get('special_case') for g in groups for r in g['rows'])),headers={"Cache-Control":"no-store"})
 
 @router.get('/payroll/settlements/projection/{employee_id:int}.pdf')
 def individual(employee_id:int,request:Request,as_of:str='',branch_id:str='',reason:str='DISMISSAL_UNJUSTIFIED',seniority:str='1',db:Session=Depends(get_db)):

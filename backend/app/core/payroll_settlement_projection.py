@@ -12,6 +12,9 @@ def calculate(db,employee,cutoff,include_seniority=True,reason='DISMISSAL_UNJUST
     from .payroll_settlement_validation import REASONS
     if reason not in REASONS:raise ValueError('Selecciona un motivo válido para el escenario.')
     if reason=='DISMISSAL_JUSTIFIED' and include_seniority:raise ValueError('Revisa el escenario: despido justificado con indemnización seleccionada.')
+    from . import payroll_settlement_oded
+    if linked and payroll_settlement_oded.matches(employee,cutoff):
+        return payroll_settlement_oded.calculate(db,employee,include_seniority,reason)
     payroll_profile=db.query(PayrollEmployeeProfile).filter_by(employee_id=employee.id).first()
     if not payroll_profile:raise ValueError('El empleado no tiene perfil salarial.')
     validate_profile(payroll_profile,cutoff)

@@ -11,3 +11,11 @@ El cálculo llama a `_benefit_preview`, al saldo de vacaciones y al cálculo de 
 Las rutas son GET y las respuestas llevan `Cache-Control: no-store`. No hay migración de datos. El PDF se construye en memoria con ReportLab; la inspección visual de QA usa PyMuPDF disponible localmente, sin añadir dependencia al servidor.
 
 Pruebas: consistencia con el cálculo operativo, mes/año comercial, pagos reconocidos, deuda superior a prestaciones, protección del aguinaldo, fecha futura solo de consulta, revisión de datos inválidos, permisos por sucursal, salida PDF inline de una página y ausencia de efectos contables. El PDF de prueba se conserva en `tmp/pdfs/proyeccion-liquidacion-qa.pdf` como artefacto de QA, no como liquidación real.
+
+## Caso histórico exclusivo de Oded al 31/10/2026
+
+Identidad comprobada en producción: empleado 1, código EMP-00001, Oded Alfonso Garcia Ortiz. Solo para esa identidad, en Hollpacas y con corte exacto 31/10/2026, se sustituye la proyección ordinaria por dos períodos autorizados: 01/03–30/09/2026 con C$17,000 mensuales y 01/10–31/10/2026 con C$37,000 mensuales. La referencia US$500 quincenal no se convierte ni se suma como ingreso adicional. El perfil ordinario inactivo y su sueldo no se modifican.
+
+Cada período utiliza el calendario y el motor de prestaciones existentes, con sus importes por componente redondeados a centavos. Con indemnización incluida: 210 días / 17.5 días de prestación / C$29,750.01 para el primero; 30 días / 2.5 días / C$9,249.99 para el segundo; total C$39,000.00. El PDF presenta ambos cuadros y un único total consolidado en una hoja. El resumen web identifica las dos bases salariales y el carácter histórico del caso.
+
+Es un cálculo histórico, no un saldo pendiente actual: el aguinaldo de C$12,750 registrado como pagado el 15/12/2026 se muestra como movimiento posterior al corte y no se resta del escenario histórico. El documento no autoriza otro pago. Si se detectan pagos de aguinaldo anteriores/al corte, movimientos de vacaciones, liquidaciones pagadas o deudas del período, se exige revisión de conciliación antes de producir el ejemplar. Otros trabajadores, empresas, fechas y liquidaciones operativas conservan su cálculo ordinario.
