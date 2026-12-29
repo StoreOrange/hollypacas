@@ -1,4 +1,4 @@
-"""Explicit historical draft authorized for Oded only, at the 2026-10-31 cutoff."""
+"""Explicit two-period draft authorized for Oded only, at the 2026-10-31 cutoff."""
 from datetime import date
 from decimal import Decimal
 from types import SimpleNamespace
@@ -24,17 +24,26 @@ def segments(include_seniority):
     for start,end,salary in PERIODS:
         profile=SimpleNamespace(contract_start=start,monthly_salary=salary,vacation_paid_through=None,bonus_paid_through=None,seniority_paid_through=None)
         values=_benefit_preview(profile,SimpleNamespace(hire_date=start),end)
+        earned_bonus_days=values['bonus_days']
+        # Explicit clarification: only one month's bonus remains in the C$17,000 period.
+        recognized_bonus_days=Decimal(0)
+        if start==date(2026,3,1):
+            values['bonus_days']=Decimal('2.5')
+            values['bonus_amount']=money(salary/30*values['bonus_days'])
+            recognized_bonus_days=earned_bonus_days-values['bonus_days']
         if not include_seniority:values['seniority_days']=values['seniority_amount']=Decimal(0)
         result.append(dict(start=start,end=end,salary=salary,commercial_days=values['commercial_service_days'],
             **{key:values[key] for key in ['vacation_days','vacation_amount','bonus_days','bonus_amount','seniority_days','seniority_amount']},
             gross=money(values['vacation_amount']+values['bonus_amount']+values['seniority_amount']),
+            bonus_recognized_days=recognized_bonus_days,bonus_recognized_amount=money(salary/30*recognized_bonus_days),
+            bonus_note='Aguinaldo: 6 meses reconocidos; pendiente 1 mes (2.5 días).' if recognized_bonus_days else 'Aguinaldo completo del período; sin descuento del primer tramo.',
             usd_reference='US$ 500 quincenales' if start==date(2026,10,1) else None))
     return result
 
 
 def calculate(db,employee,include_seniority,reason):
     if not matches(employee,CUTOFF):raise ValueError('El caso especial corresponde exclusivamente a Oded Alfonso Garcia Ortiz, al 31/10/2026.')
-    # Historical snapshot: never consult paid-through fields that include later payments.
+    # Explicit case allocation; never modify paid-through fields or posted bonus payments.
     if db.query(PayrollSettlement.id).filter(PayrollSettlement.employee_id==employee.id,PayrollSettlement.status=='PAID',PayrollSettlement.termination_date<=CUTOFF).first():
         raise ValueError('Hay una liquidación pagada para este período. Revisa el documento antes del borrador especial.')
     if db.query(PayrollVacationMovement.id).filter(PayrollVacationMovement.employee_id==employee.id,PayrollVacationMovement.status=='ACTIVE',PayrollVacationMovement.effective_date>=PERIODS[0][0],PayrollVacationMovement.effective_date<=CUTOFF).first():
@@ -42,10 +51,10 @@ def calculate(db,employee,include_seniority,reason):
     if db.query(PayrollEmployeeDeduction.id).filter(PayrollEmployeeDeduction.employee_id==employee.id,PayrollEmployeeDeduction.start_date<=CUTOFF).first():
         raise ValueError('Hay deudas registradas para este período; se requiere conciliación histórica antes de generar el ejemplar especial.')
     paid_bonus=db.query(PayrollBonusLine,PayrollBonusBatch).join(PayrollBonusBatch).filter(PayrollBonusLine.employee_id==employee.id,PayrollBonusBatch.status=='PAID',PayrollBonusLine.earned_from<=CUTOFF,PayrollBonusLine.earned_to>=PERIODS[0][0]).order_by(PayrollBonusBatch.payment_date,PayrollBonusBatch.id).all()
-    notes=['Cálculo histórico al 31/10/2026. No representa el saldo pendiente actual.']
+    notes=['Primer tramo: solo 2.5 días de aguinaldo pendientes (1 mes), según indicación. Vacaciones e indemnización completas.', 'Segundo tramo: vacaciones, aguinaldo e indemnización completos. El reconocimiento del primer tramo no se descuenta de este.']
     for line,batch in paid_bonus:
         if not batch.payment_date or batch.payment_date<=CUTOFF:raise ValueError('Hay aguinaldo pagado al corte o sin fecha de pago; revisa la conciliación antes del ejemplar especial.')
-        notes.append('Aguinaldo posterior registrado: C$ '+format(line.amount,',.2f')+' el '+batch.payment_date.strftime('%d/%m/%Y')+'. No se resta de este cálculo histórico; debe reconocerse para determinar un saldo actual.')
+        notes.append('Pago de aguinaldo del '+batch.payment_date.strftime('%d/%m/%Y')+' conservado en el sistema. No se descuenta otra vez del total consolidado.')
     parts=segments(include_seniority);gross=money(sum((p['gross'] for p in parts),Decimal(0)))
     result=dict(employee=employee,start=PERIODS[0][0],end=CUTOFF,salary=PERIODS[-1][2],daily=PERIODS[-1][2]/30,
         commercial_days=sum(p['commercial_days'] for p in parts),years=0,months=8,days=0,

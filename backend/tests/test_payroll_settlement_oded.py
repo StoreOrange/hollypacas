@@ -29,7 +29,8 @@ class OdedCaseTests(unittest.TestCase):
   self.assertEqual((one['start'],one['end'],one['salary'],one['commercial_days']),(date(2026,3,1),date(2026,9,30),Decimal(17000),210))
   self.assertEqual((two['start'],two['end'],two['salary'],two['commercial_days']),(date(2026,10,1),date(2026,10,31),Decimal(37000),30))
   self.assertEqual(one['vacation_days'],Decimal('17.5'));self.assertEqual(two['vacation_days'],Decimal('2.5'))
-  self.assertEqual(one['gross'],Decimal('29750.01'));self.assertEqual(two['gross'],Decimal('9249.99'));self.assertEqual(value['payable'],Decimal('39000.00'))
+  self.assertEqual(one['bonus_days'],Decimal('2.5'));self.assertEqual(one['bonus_amount'],Decimal('1416.67'));self.assertEqual(one['bonus_recognized_days'],Decimal(15));self.assertEqual(one['bonus_recognized_amount'],Decimal(8500));self.assertEqual(two['bonus_amount'],Decimal('3083.33'));self.assertEqual(two['bonus_recognized_days'],0)
+  self.assertEqual(one['gross'],Decimal('21250.01'));self.assertEqual(two['gross'],Decimal('9249.99'));self.assertEqual(value['payable'],Decimal('30500.00'))
   self.assertEqual(value['gross'],sum(p['gross'] for p in value['segments']))
  def test_same_person_other_cutoff_or_other_identity_never_uses_special_rules(self):
   self.assertFalse(special.matches(self.employee,date(2026,9,30)))
@@ -40,7 +41,7 @@ class OdedCaseTests(unittest.TestCase):
   before={c:self.db.query(c).count() for c in classes};value=self.calculate()
   self.assertEqual({c:self.db.query(c).count() for c in classes},before)
   self.assertEqual(self.case.profile.monthly_salary,5000);self.assertFalse(self.case.profile.active);self.assertEqual(self.case.profile.bonus_paid_through,date(2026,11,30));self.assertIsNone(self.employee.hire_date)
-  self.assertEqual(value['payable'],39000);self.assertTrue(any('15/12/2026' in note and '12,750.00' in note for note in value['notes']))
+  self.assertEqual(value['payable'],30500);self.assertTrue(any('15/12/2026' in note and 'No se descuenta otra vez' in note for note in value['notes']))
  def test_bonus_paid_at_or_before_cutoff_requires_review(self):
   self.bonus(date(2026,10,15))
   with self.assertRaises(ValueError):self.calculate()
@@ -48,15 +49,15 @@ class OdedCaseTests(unittest.TestCase):
   self.case.case.debt(1000)
   with self.assertRaises(ValueError):self.calculate()
  def test_indemnity_scenario_is_respected(self):
-  value=self.calculate(False);self.assertEqual(value['payable'],26000);self.assertEqual(value['seniority_amount'],0)
+  value=self.calculate(False);self.assertEqual(value['payable'],17500);self.assertEqual(value['seniority_amount'],0)
  def test_route_returns_special_pdf_and_summary_for_inactive_oded(self):
   response=self.case.client.get('/payroll/settlements/summary?as_of=2026-10-31&employee_id=1')
-  self.assertEqual(response.status_code,200);self.assertIn('Dos tramos',response.text);self.assertIn('39,000.00',response.text)
+  self.assertEqual(response.status_code,200);self.assertIn('Dos tramos',response.text);self.assertIn('30,500.00',response.text)
   pdf=self.case.client.get('/payroll/settlements/projection/1.pdf?as_of=2026-10-31')
   self.assertEqual(pdf.status_code,200);self.assertTrue(pdf.content.startswith(b'%PDF'));self.assertEqual(self.db.query(PayrollSettlement).count(),0)
  @unittest.skipUnless(fitz,'Validación visual disponible localmente')
  def test_single_page_contains_both_periods_and_only_one_combined_total(self):
   self.bonus();value=self.calculate();data=build(value,{'trade_name':'PACAS HOLL'},datetime(2026,12,29))
   pdf=fitz.open(stream=data,filetype='pdf');self.assertEqual(len(pdf),1);text=pdf[0].get_text()
-  for target in ['01/03/2026','30/09/2026','01/10/2026','31/10/2026','17,000.00','37,000.00','29,750.01','9,249.99','39,000.00','15/12/2026']:self.assertIn(target,text)
+  for target in ['01/03/2026','30/09/2026','01/10/2026','31/10/2026','17,000.00','37,000.00','1,416.67','3,083.33','21,250.01','9,249.99','30,500.00','15/12/2026']:self.assertIn(target,text)
   self.assertEqual(text.count('TOTAL A PAGAR DE AMBAS LIQUIDACIONES'),1)

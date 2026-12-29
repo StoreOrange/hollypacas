@@ -37,8 +37,10 @@ def build(value,company,generated):
         story.append(p(f"LIQUIDACIÓN {index} | {day(segment['start'])} al {day(segment['end'])}",section))
         story.append(p('Salario mensual: '+cash(segment['salary'])+' | '+str(segment['commercial_days'])+' días comerciales | '+str(segment['commercial_days']//30)+' meses',bold))
         if segment.get('usd_reference'):story.append(p(segment['usd_reference']+' | Referencia informativa; base de cálculo '+cash(segment['salary'])+' al mes.',small))
+        if segment.get('bonus_note'):story.append(p(segment['bonus_note'],small))
         rows=[[p('Concepto',bold),p('Tiempo reconocido',bold),p('Importe C$',bold)]]
         for label,key in [('Vacaciones','vacation'),('Aguinaldo','bonus'),('Indemnización por antigüedad','seniority')]:
+            if key=='bonus':label='Aguinaldo pendiente' if segment.get('bonus_recognized_days') else 'Aguinaldo completo'
             rows.append([p(label),p(format(segment[key+'_days'],',.4f')+' días',small),p(cash(segment[key+'_amount']),right)])
         rows.append([p('Subtotal liquidación '+str(index),bold),p(''),p(cash(segment['gross']),right)])
         story.append(table(rows,[w*.49,w*.25,w*.26],True))
