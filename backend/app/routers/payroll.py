@@ -32,6 +32,7 @@ from ..models.payroll import (
 )
 from .attendance import _attendance_day_bounds, _browser_admin, _unique_catalog_code
 
+from ..core import payroll_contract_renewals as contract_renewals
 from ..core import accounting_payroll as payroll_ledger
 from ..models.payroll import PayrollAccountingSetting
 from ..models.sales import AccountingJournal, CuentaContable
@@ -956,7 +957,7 @@ def _employee_time(db: Session, employee_id: int, period: PayrollPeriod, policy:
         from ..core.utils import local_now_naive
         employee = db.get(HREmployee, employee_id)
         profile = db.query(PayrollEmployeeProfile).filter_by(employee_id=employee_id).first()
-        employee_start = (profile.contract_start if profile else None) or (employee.hire_date if employee else None)
+        employee_start = contract_renewals.payroll_start(db, profile, period.date_to) if profile else (employee.hire_date if employee else None)
         employee_end = employee.termination_date if employee else None
         if absence_snapshot is None:
             missing = []
@@ -1018,7 +1019,7 @@ def _build_employee_kardex(db: Session, period: PayrollPeriod, calculation: Payr
     cutoff = min(date.today(), period.date_to)
     start = period.date_from
     if profile:
-        employee_start = profile.contract_start or profile.employee.hire_date
+        employee_start = contract_renewals.payroll_start(db, profile, period.date_to)
         if employee_start:
             start = max(start, employee_start)
 
@@ -1232,7 +1233,7 @@ def _calculate_period_records(db: Session, period: PayrollPeriod, *, employee_id
         from . import web
         cutoff = min(web.local_today() if _linked_accounting() else date.today(), period.date_to)
         employment_start = period.date_from
-        employee_start = profile.contract_start or profile.employee.hire_date
+        employee_start = contract_renewals.payroll_start(db, profile, period.date_to)
         if employee_start:
             employment_start = max(employment_start, employee_start)
         # El día ordinario ya forma parte del salario base. El suplemento se
@@ -1875,7 +1876,7 @@ def create_settlement(request: Request, employee_id: int = Form(...), terminatio
         return RedirectResponse("/payroll/settlements?error=Empleado+sin+perfil+o+sucursal", status_code=303)
     payroll_ledger.lock(db)
     db.refresh(profile)
-    if db.query(PayrollSettlement).filter(PayrollSettlement.employee_id == employee_id, PayrollSettlement.status.in_(["DRAFT", "PAID"])).first():
+    if contract_renewals.blocking_settlements(db, profile).first():
         return RedirectResponse("/payroll/settlements?error=El+empleado+ya+tiene+una+liquidacion+activa", status_code=303)
     _check_accounting_branch(db,user,profile.employee)
     from ..core import payroll_settlement_validation as validation

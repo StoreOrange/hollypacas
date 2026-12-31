@@ -18,8 +18,9 @@ def calculate(db,employee,cutoff,include_seniority=True,reason='DISMISSAL_UNJUST
     payroll_profile=db.query(PayrollEmployeeProfile).filter_by(employee_id=employee.id).first()
     if not payroll_profile:raise ValueError('El empleado no tiene perfil salarial.')
     validate_profile(payroll_profile,cutoff)
-    paid=db.query(PayrollSettlement.id).filter_by(employee_id=employee.id,status='PAID').first()
-    if paid:raise ValueError('Ya existe una liquidación pagada LIQ-'+str(paid[0]).zfill(6)+'. Consulta el documento registrado.')
+    from .payroll_contract_renewals import blocking_settlements
+    paid=blocking_settlements(db,payroll_profile).filter(PayrollSettlement.status=='PAID').first()
+    if paid:raise ValueError('Ya existe una liquidación pagada LIQ-'+str(paid.id).zfill(6)+'. Consulta el documento registrado.')
     # Match existing final-settlement calculations, without creating a settlement.
     values=_benefit_preview(payroll_profile,employee,cutoff)
     if linked:

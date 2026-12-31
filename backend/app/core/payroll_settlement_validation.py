@@ -21,6 +21,11 @@ def profile(profile,cutoff):
     start=profile.contract_start or employee.hire_date
     if not start or cutoff<start:raise ValueError('Revisa la fecha de ingreso y la fecha de terminación')
     if profile.contract_start and employee.hire_date and profile.contract_start!=employee.hire_date:
+        from sqlalchemy.orm import object_session
+        from ..models.payroll import PayrollContractRenewal
+        db = object_session(profile)
+        if db and db.query(PayrollContractRenewal).filter_by(employee_id=profile.employee_id, new_start=profile.contract_start).first():
+            return
         raise ValueError('La fecha del perfil laboral difiere de la ficha del empleado; corrígela antes de liquidar')
 
 

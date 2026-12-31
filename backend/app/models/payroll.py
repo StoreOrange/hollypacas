@@ -387,3 +387,18 @@ class PayrollVacationDraftAdjustment(Base):
     after_json = Column(Text, nullable=False)
     created_by = Column(String(160), nullable=False)
     created_at = Column(DateTime, nullable=False)
+
+
+class PayrollContractRenewal(Base):
+    """Contract boundary backed by a paid settlement; preserves prior payroll dates."""
+    __tablename__ = 'payroll_contract_renewals'
+    __table_args__ = (UniqueConstraint('employee_id', 'new_start', name='uq_payroll_contract_renewal'),)
+    id = Column(Integer, primary_key=True)
+    employee_id = Column(Integer, ForeignKey('hr_employees.id'), nullable=False, index=True)
+    settlement_id = Column(Integer, ForeignKey('payroll_settlements.id'), nullable=False, unique=True)
+    previous_start = Column(Date, nullable=False)
+    new_start = Column(Date, nullable=False)
+    before_json = Column(Text, nullable=False)
+    reason = Column(String(1000), nullable=False)
+    recorded_by = Column(String(160), nullable=False)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
