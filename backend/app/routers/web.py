@@ -25568,7 +25568,12 @@ def report_inventory_consolidated(
 ):
     _enforce_permission(request, user, "access.reports")
     branch_id = _inventory_consolidated_filters(request)
-    rows, total_qty, total_cost, branches, selected_branch, _ = _inventory_consolidated_data(db, branch_id)
+    rows, total_qty, total_cost, branches, selected_branch, bodegas = _inventory_consolidated_data(db, branch_id)
+    from ..core import inventory_annual_summary
+    order = request.query_params.get('order', 'saldo_desc')
+    if order not in {'saldo_desc', 'alfabetico'}: order = 'saldo_desc'
+    rows = inventory_annual_summary.sort_rows(rows, order)
+    annual = inventory_annual_summary.build(db, [b.id for b in bodegas], _balances_by_bodega, local_today())
     branch_label = selected_branch.name if selected_branch else "Ambas"
     rate_today = (
         db.query(ExchangeRate)
@@ -25584,6 +25589,9 @@ def report_inventory_consolidated(
             "request": request,
             "user": user,
             "rows": rows,
+            "sort_order": order,
+            "annual": annual,
+            "generated_at": local_now_naive(),
             "total_qty": float(total_qty),
             "total_cost": float(total_cost),
             "total_usd": float(total_usd) if total_usd is not None else None,
@@ -25684,7 +25692,12 @@ def report_inventory_consolidated_pdf(
     _enforce_permission(request, user, "access.reports")
     company_profile = _company_profile_payload(db)
     branch_id = _inventory_consolidated_filters(request)
-    rows, total_qty, total_cost, _, selected_branch, _ = _inventory_consolidated_data(db, branch_id)
+    rows, total_qty, total_cost, _, selected_branch, bodegas = _inventory_consolidated_data(db, branch_id)
+    from ..core import inventory_annual_summary
+    order = request.query_params.get('order', 'saldo_desc')
+    if order not in {'saldo_desc', 'alfabetico'}: order = 'saldo_desc'
+    rows = inventory_annual_summary.sort_rows(rows, order)
+    annual = inventory_annual_summary.build(db, [b.id for b in bodegas], _balances_by_bodega, local_today())
     branch_label = selected_branch.name if selected_branch else "Ambas"
     rate_today = (
         db.query(ExchangeRate)
@@ -25822,6 +25835,8 @@ def report_inventory_consolidated_pdf(
         c.setFillColor(colors.black)
 
     c.showPage()
+    from ..core.inventory_annual_summary_pdf import draw as draw_annual_summary
+    draw_annual_summary(c, annual, width, height, branch_label, local_now_naive())
     c.save()
     buffer.seek(0)
     return StreamingResponse(

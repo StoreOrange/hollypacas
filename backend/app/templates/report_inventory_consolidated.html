@@ -72,12 +72,13 @@
               {% endfor %}
             </select>
           </div>
+          <div class="col-12 col-md-4"><label class="form-label text-xs uppercase tracking-[0.2em] text-slate">Ordenar por</label><select name="order" class="form-select form-select-sm"><option value="saldo_desc" {% if sort_order=='saldo_desc' %}selected{% endif %}>Saldo: mayor a menor</option><option value="alfabetico" {% if sort_order=='alfabetico' %}selected{% endif %}>Descripción: A–Z</option></select></div>
           <div class="col-12 col-md-auto">
             <button class="btn btn-outline-secondary btn-sm" type="submit">
               <i class="bi bi-search"></i>
               Filtrar
             </button>
-            <a class="btn btn-outline-danger btn-sm" href="/reports/inventario-consolidado/pdf?branch_id={{ selected_branch }}">
+            <a class="btn btn-outline-danger btn-sm" href="/reports/inventario-consolidado/pdf?branch_id={{ selected_branch }}&amp;order={{ sort_order }}" target="_blank" rel="noopener">
               <i class="bi bi-file-earmark-pdf"></i>
               PDF
             </a>
@@ -131,6 +132,7 @@
           </table>
         </div>
       </div>
+      {% include "partials/inventory_annual_summary.html" %}
     </div>
   </main>
 </div>
