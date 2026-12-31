@@ -15,7 +15,7 @@
               </ol>
             </nav>
             <div class="odoo-title mt-2 text-xl">Inventario consolidado</div>
-            <div class="odoo-subtitle mt-1 text-sm">Existencias sumadas entre bodegas principales.</div>
+            <div class="odoo-subtitle mt-1 text-sm">Existencias de las bodegas seleccionadas.</div>
             <div class="text-sm text-slate mt-1">Sucursal: <strong class="text-ink">{{ branch_label }}</strong></div>
           </div>
           <div class="d-flex flex-wrap align-items-center gap-2">
@@ -61,7 +61,7 @@
 
       <div class="odoo-card">
         <form class="row g-2 align-items-end" method="get" action="/reports/inventario-consolidado">
-          <div class="col-12 col-md-4">
+          <div class="col-12 col-md-3">
             <label class="form-label text-xs uppercase tracking-[0.2em] text-slate">Sucursal</label>
             <select name="branch_id" class="form-select form-select-sm">
               <option value="all" {% if selected_branch in ["", "all"] %}selected{% endif %}>Ambas</option>
@@ -72,13 +72,14 @@
               {% endfor %}
             </select>
           </div>
-          <div class="col-12 col-md-4"><label class="form-label text-xs uppercase tracking-[0.2em] text-slate">Ordenar por</label><select name="order" class="form-select form-select-sm"><option value="saldo_desc" {% if sort_order=='saldo_desc' %}selected{% endif %}>Saldo: mayor a menor</option><option value="alfabetico" {% if sort_order=='alfabetico' %}selected{% endif %}>Descripción: A–Z</option></select></div>
+          <div class="col-12 col-md-3"><label class="form-label text-xs uppercase tracking-[0.2em] text-slate">Bodega</label><select name="bodega_id" class="form-select form-select-sm"><option value="all">Todas</option>{% for warehouse in warehouses %}<option value="{{ warehouse.id }}" data-branch="{{ warehouse.branch_id }}" {% if selected_warehouse==warehouse.id|string %}selected{% endif %}>{{ warehouse.name }}</option>{% endfor %}</select></div>
+          <div class="col-12 col-md-3"><label class="form-label text-xs uppercase tracking-[0.2em] text-slate">Ordenar por</label><select name="order" class="form-select form-select-sm"><option value="saldo_desc" {% if sort_order=='saldo_desc' %}selected{% endif %}>Saldo: mayor a menor</option><option value="alfabetico" {% if sort_order=='alfabetico' %}selected{% endif %}>Descripción: A–Z</option></select></div>
           <div class="col-12 col-md-auto">
             <button class="btn btn-outline-secondary btn-sm" type="submit">
               <i class="bi bi-search"></i>
               Filtrar
             </button>
-            <a class="btn btn-outline-danger btn-sm" href="/reports/inventario-consolidado/pdf?branch_id={{ selected_branch }}&amp;order={{ sort_order }}" target="_blank" rel="noopener">
+            <a class="btn btn-outline-danger btn-sm" href="/reports/inventario-consolidado/pdf?branch_id={{ selected_branch }}&amp;bodega_id={{ selected_warehouse }}&amp;order={{ sort_order }}" target="_blank" rel="noopener">
               <i class="bi bi-file-earmark-pdf"></i>
               PDF
             </a>
@@ -136,4 +137,18 @@
     </div>
   </main>
 </div>
+<script>
+(() => {
+ const branch = document.querySelector('select[name="branch_id"]');
+ const warehouse = document.querySelector('select[name="bodega_id"]');
+ const sync = () => {
+  for (const option of warehouse.options) {
+   const allowed = !option.dataset.branch || branch.value === 'all' || option.dataset.branch === branch.value;
+   option.hidden = !allowed; option.disabled = !allowed;
+  }
+  if (warehouse.selectedOptions[0]?.disabled) warehouse.value = 'all';
+ };
+ branch.addEventListener('change', sync); sync();
+})();
+</script>
 {% endblock %}

@@ -23490,6 +23490,7 @@ def _build_inventory_rotation_data(
 def _inventory_consolidated_data(
     db: Session,
     branch_id: str,
+    bodega_id: str = "all",
 ) -> tuple[list[dict], Decimal, Decimal, list[Branch], Optional[Branch], list[Bodega]]:
     productos = (
         db.query(Producto)
@@ -23508,6 +23509,12 @@ def _inventory_consolidated_data(
     bodegas_query = _scoped_bodegas_query(db)
     if selected_branch:
         bodegas_query = bodegas_query.filter(Bodega.branch_id == selected_branch.id)
+    if bodega_id and bodega_id != "all":
+        if not str(bodega_id).isdigit():
+            raise HTTPException(400, "Bodega inválida")
+        bodegas_query = bodegas_query.filter(Bodega.id == int(bodega_id))
+        if not bodegas_query.first():
+            raise HTTPException(403, "Bodega no disponible para la sucursal seleccionada")
     bodegas = bodegas_query.order_by(Bodega.id).all()
     bodega_ids = [b.id for b in bodegas]
     product_ids = [p.id for p in productos]
@@ -25568,13 +25575,16 @@ def report_inventory_consolidated(
 ):
     _enforce_permission(request, user, "access.reports")
     branch_id = _inventory_consolidated_filters(request)
-    rows, total_qty, total_cost, branches, selected_branch, bodegas = _inventory_consolidated_data(db, branch_id)
+    bodega_id = request.query_params.get("bodega_id") or "all"
+    rows, total_qty, total_cost, branches, selected_branch, bodegas = _inventory_consolidated_data(db, branch_id, bodega_id)
     from ..core import inventory_annual_summary
     order = request.query_params.get('order', 'saldo_desc')
     if order not in {'saldo_desc', 'alfabetico'}: order = 'saldo_desc'
     rows = inventory_annual_summary.sort_rows(rows, order)
     annual = inventory_annual_summary.build(db, [b.id for b in bodegas], _balances_by_bodega, local_today())
     branch_label = selected_branch.name if selected_branch else "Ambas"
+    if bodega_id != "all" and bodegas:
+        branch_label = (selected_branch.name if selected_branch else bodegas[0].branch.name) + " · " + bodegas[0].name
     rate_today = (
         db.query(ExchangeRate)
         .filter(ExchangeRate.effective_date <= local_today())
@@ -25598,6 +25608,8 @@ def report_inventory_consolidated(
             "rate_value": float(rate) if rate else None,
             "total_items": len(rows),
             "branches": branches,
+            "warehouses": _scoped_bodegas_query(db).order_by(Bodega.name).all(),
+            "selected_warehouse": bodega_id,
             "selected_branch": branch_id or "all",
             "branch_label": branch_label,
             "version": settings.UI_VERSION,
@@ -25692,13 +25704,16 @@ def report_inventory_consolidated_pdf(
     _enforce_permission(request, user, "access.reports")
     company_profile = _company_profile_payload(db)
     branch_id = _inventory_consolidated_filters(request)
-    rows, total_qty, total_cost, _, selected_branch, bodegas = _inventory_consolidated_data(db, branch_id)
+    bodega_id = request.query_params.get("bodega_id") or "all"
+    rows, total_qty, total_cost, _, selected_branch, bodegas = _inventory_consolidated_data(db, branch_id, bodega_id)
     from ..core import inventory_annual_summary
     order = request.query_params.get('order', 'saldo_desc')
     if order not in {'saldo_desc', 'alfabetico'}: order = 'saldo_desc'
     rows = inventory_annual_summary.sort_rows(rows, order)
     annual = inventory_annual_summary.build(db, [b.id for b in bodegas], _balances_by_bodega, local_today())
     branch_label = selected_branch.name if selected_branch else "Ambas"
+    if bodega_id != "all" and bodegas:
+        branch_label = (selected_branch.name if selected_branch else bodegas[0].branch.name) + " · " + bodegas[0].name
     rate_today = (
         db.query(ExchangeRate)
         .filter(ExchangeRate.effective_date <= local_today())

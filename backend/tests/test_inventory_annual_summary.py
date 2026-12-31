@@ -81,3 +81,30 @@ class SummaryTests(unittest.TestCase):
    result[key]=[dict(result['best_sellers'][1],code='CODIGO-LARGO-PRUEBA',name='Producto de nombre largo con descripción y detalles adicionales para revisar impresión',reason='Sin ventas netas en 2026') for _ in range(3)]
   data=io.BytesIO();c=canvas.Canvas(data,pagesize=A4);draw(c,result,*A4,'Central y Estelí',datetime(2026,12,31,14));c.save();pdf=fitz.open(stream=data.getvalue(),filetype='pdf')
   self.assertEqual(len(pdf),1);self.assertIn('Control de datos',pdf[0].get_text())
+
+class WarehouseFilterTests(unittest.TestCase):
+ setUp=SummaryTests.setUp
+ tearDown=SummaryTests.tearDown
+ patches=SummaryTests.patches
+ def test_custodio_filter_matches_only_its_own_real_stock_and_activity(self):
+  self.db.add(Bodega(id=3,code='ct',name='Custodio',branch_id=1));self.db.flush()
+  self.balances[(1,3)]=D(9)
+  with self.patches():
+   rows,qty,cost,branches,selected,warehouses=web._inventory_consolidated_data(self.db,'1','3')
+  self.assertEqual([w.id for w in warehouses],[3]);self.assertEqual(qty,9);self.assertEqual(rows[0]['cantidad'],9)
+  self.assertEqual(rows[0]['codigo'],'P1');self.assertEqual(selected.id,1)
+ def test_wrong_branch_or_unavailable_warehouse_does_not_fall_back_to_all(self):
+  from fastapi import HTTPException
+  with self.patches():
+   for branch,warehouse in [('2','1'),('all','999'),('all','wrong')]:
+    with self.subTest(branch=branch,warehouse=warehouse),self.assertRaises(HTTPException):
+     web._inventory_consolidated_data(self.db,branch,warehouse)
+
+ def test_web_selection_is_preserved_and_summary_uses_only_custodio(self):
+  self.db.add(Bodega(id=3,code='ct',name='Custodio',branch_id=1));self.db.flush();self.balances[(1,3)]=D(9)
+  class Templates:
+   def TemplateResponse(self,name,context):return context
+  req=Request({'type':'http','method':'GET','path':'/reports/inventario-consolidado','query_string':b'branch_id=all&bodega_id=3&order=saldo_desc','headers':[],'app':SimpleNamespace(state=SimpleNamespace(templates=Templates()))})
+  with self.patches():result=web.report_inventory_consolidated(req,self.db,SimpleNamespace())
+  self.assertEqual(result['selected_warehouse'],'3');self.assertEqual(result['branch_label'],'Central · Custodio');self.assertEqual(result['total_qty'],9)
+  self.assertEqual(result['annual']['revenue'],0);self.assertEqual(result['annual']['evaluated'],1)

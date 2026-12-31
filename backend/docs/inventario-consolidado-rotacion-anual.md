@@ -11,3 +11,5 @@ Se muestran hasta tres productos por grupo: stock a revisar, mayor venta neta y 
 La pantalla y el PDF indican fecha de generación y que el saldo es actual. El intervalo de ventas permanece fijo en 2026 y el criterio de antigüedad se calcula al cierre de ese año (o al día actual si es anterior). Solo consultas; no hay pagos, movimientos de inventario ni asientos nuevos.
 
 Pruebas: saldo negativo y orden determinista; suma intacta; límites completos del año; descuentos y devoluciones; productos inactivos; filtros de sucursal; existencias recientes; costos faltantes; PDF completo con una sola página adicional incluso con nombres largos; navegador en escritorio y móvil.
+
+El filtro Bodega permite seleccionar individualmente Central, Estelí o Custodio según las bodegas autorizadas. Pantalla, PDF y análisis anual usan exactamente esa selección. Cambiar de sucursal limpia una bodega incompatible; una petición inválida o fuera del alcance devuelve error y no amplía silenciosamente el reporte. La opción Todas conserva el consolidado anterior.
