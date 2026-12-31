@@ -32,6 +32,7 @@ from ..models.payroll import (
 )
 from .attendance import _attendance_day_bounds, _browser_admin, _unique_catalog_code
 
+from ..core import payroll_salary_days
 from ..core import payroll_contract_renewals as contract_renewals
 from ..core import accounting_payroll as payroll_ledger
 from ..models.payroll import PayrollAccountingSetting
@@ -1307,18 +1308,21 @@ def _calculate_period_records(db: Session, period: PayrollPeriod, *, employee_id
             overtime_minutes = max(0, manual_overtime)
             overtime_pay = _money((Decimal(overtime_minutes) / 60) * hourly * 2)
         target_days = (period.date_to - period.date_from).days + 1
-        accrued_calendar_days = max(0, (cutoff - employment_start).days + 1)
+        accrued_salary_days = max(0, (cutoff - employment_start).days + 1)
+        if _linked_accounting():
+            target_days = payroll_salary_days.payable_days(period)
+            accrued_salary_days = payroll_salary_days.payable_days(period, employment_start, cutoff)
         corrected_days = None
         if manual_days_row is not None:
             correction_date = max(period.date_from, manual_days_row.created_at.date())
             days_after_correction = max(0, (cutoff - correction_date).days)
             # Una corrección histórica nunca debe dejar congelado el acumulado
-            # por debajo de los días calendario ya transcurridos del período.
+            # por debajo de los días salariales ya reconocidos del período.
             corrected_days = max(
-                accrued_calendar_days,
+                accrued_salary_days,
                 manual_days_row.worked_days + days_after_correction,
             )
-        payable_days = max(0, min(target_days, corrected_days if corrected_days is not None else accrued_calendar_days))
+        payable_days = max(0, min(target_days, corrected_days if corrected_days is not None else accrued_salary_days))
         base = _money((salary / Decimal("30")) * Decimal(payable_days))
         gross = _money(base + overtime_pay + holiday_pay + additions)
         calc.monthly_salary, calc.base_pay, calc.days_worked = salary, base, payable_days
@@ -1451,7 +1455,8 @@ def create_adjustment(request: Request, period_id: int = Form(...), employee_id:
     if kind not in {"ADDITION", "DEDUCTION", "WORKED_DAYS", "OVERTIME_MINUTES"}:
         return RedirectResponse("/payroll?error=Tipo+de+ajuste+invalido", status_code=303)
     days = int(worked_days) if worked_days.isdigit() else None
-    if kind == "WORKED_DAYS" and (days is None or days < 0 or days > 16):
+    max_days = payroll_salary_days.payable_days(period) if _linked_accounting() else 16
+    if kind == "WORKED_DAYS" and (days is None or days < 0 or days > max_days):
         return RedirectResponse("/payroll?error=Dias+trabajados+invalidos", status_code=303)
     if kind == "OVERTIME_MINUTES":
         try:
@@ -1772,6 +1777,8 @@ def payroll_period_pdf(period_id: int, request: Request, db: Session = Depends(g
     branch_name = period.branch.name if period.branch else "Sucursal sin asignar"
     company_title = f"HOLLYWOOD PACAS - {branch_name.upper()}"
     target_days = (period.date_to - period.date_from).days + 1
+    if _linked_accounting() and period.status != "CLOSED":
+        target_days = payroll_salary_days.payable_days(period)
     calculated_at = max((row.calculated_at for row in calculations if row.calculated_at), default=datetime.now())
     status_label = "CERRADA" if period.status == "CLOSED" else "BORRADOR / ACUMULADO"
     header = Table(

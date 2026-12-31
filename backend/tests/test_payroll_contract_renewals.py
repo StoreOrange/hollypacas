@@ -34,7 +34,7 @@ class RenewalTests(unittest.TestCase):
   calc=self.db.query(PayrollCalculation).one();before=(calc.base_pay,calc.days_worked,calc.late_minutes,calc.net_pay)
   self.profile.active=False;self.profile.employee.status='TERMINATED';self.db.flush();self.renew()
   with patch.object(web,'local_today',return_value=date(2026,12,31)):count,error=payroll._calculate_period_records(self.db,self.period)
-  self.assertEqual((count,error),(1,None));self.assertEqual((calc.base_pay,calc.days_worked,calc.late_minutes,calc.net_pay),before);self.assertEqual(calc.base_pay,6400)
+  self.assertEqual((count,error),(1,None));self.assertEqual((calc.base_pay,calc.days_worked,calc.late_minutes,calc.net_pay),before);self.assertEqual(calc.base_pay,6000)
   self.assertEqual(service.payroll_start(self.db,self.profile,date(2026,12,31)),date(2020,1,1));self.assertEqual(service.payroll_start(self.db,self.profile,date(2027,1,31)),date(2027,1,1))
  def test_old_paid_contract_allowed_new_duplicate_blocked(self):
   self.assertIsNotNone(service.blocking_settlements(self.db,self.profile).first());self.renew();self.assertIsNone(service.blocking_settlements(self.db,self.profile).first())
